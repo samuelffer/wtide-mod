@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --m3-surface: #111318;
+  --m3-surface-container: #1a1d24;
+  --m3-surface-high: #232730;
+  --m3-outline: #323846;
+  --m3-primary: #a8c7fa;
+  --m3-on-primary: #062e6f;
+  --m3-tonal: #1f3354;
+}
+
+body {
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  background-color: var(--m3-surface);
+}
