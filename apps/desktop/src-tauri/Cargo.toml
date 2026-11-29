@@ -2,8 +2,8 @@
 
 [package]
 name = "wtide"
-version = "0.1.4"
-description = "WTIDE — War Thunder Localization Manager"
+version = "0.1.5"
+description = "WTIDE Mod — War Thunder Localization Manager"
 edition = "2021"
 license = "LicenseRef-Proprietary"
 

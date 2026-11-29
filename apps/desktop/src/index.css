@@ -2,26 +2,24 @@
 
 :root {
   color-scheme: dark;
-  --wtide-bg: #0d0e11;
-  --wtide-surface: #15171c;
-  --wtide-surface-hover: #1c1f26;
+  --wtide-bg: #101114;
+  --wtide-surface: #16181d;
+  --wtide-border: #23262e;
   --wtide-red: #b62a2a;
-  --wtide-red-hover: #cc3333;
-  --wtide-green: #34d399;
+  --wtide-red-hover: #ca3535;
 }
 
 html {
-  font-size: 108%;
+  font-size: 100%;
 }
 
 html,
 body {
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, system-ui,
+    sans-serif;
   background-color: var(--wtide-bg);
-  color: #f4f4f6;
+  color: #e6e8ec;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
 }
 
 ::-webkit-scrollbar {
@@ -29,12 +27,12 @@ body {
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: #101114;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
-  border-radius: 9999px;
+  background: #2b2f3a;
+  border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: #3a404e;
 }

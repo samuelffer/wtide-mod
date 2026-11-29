@@ -293,10 +293,11 @@ pub fn preview_changes(
                 MarkerSuffix::Medium1 => m.medium_1.as_ref(),
                 MarkerSuffix::Reduced2 => m.reduced_2.as_ref(),
             });
+            let preset = profile.preset_for(aircraft.category);
             let after = if let Some(custom) = manual_val {
                 custom.clone()
-            } else if profile.global_aircraft_preset != AircraftPreset::Vanilla {
-                aircraft.compute_preset_label(profile.global_aircraft_preset, suffix)
+            } else if preset != AircraftPreset::Vanilla {
+                aircraft.compute_preset_label(preset, suffix)
             } else {
                 before.to_string()
             };
@@ -368,10 +369,11 @@ fn build_override_csv(
                 MarkerSuffix::Reduced2 => m.reduced_2.as_ref(),
             });
 
+            let preset = profile.preset_for(aircraft.category);
             let resolved_label = if let Some(custom) = manual_val {
                 custom.clone()
-            } else if profile.global_aircraft_preset != AircraftPreset::Vanilla {
-                aircraft.compute_preset_label(profile.global_aircraft_preset, suffix)
+            } else if preset != AircraftPreset::Vanilla {
+                aircraft.compute_preset_label(preset, suffix)
             } else {
                 continue;
             };

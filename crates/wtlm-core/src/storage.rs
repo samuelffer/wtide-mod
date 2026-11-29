@@ -1,5 +1,5 @@
 // crates/wtlm-core/src/storage.rs
-use crate::catalog::AircraftPreset;
+use crate::catalog::{AircraftPreset, VehicleCategory};
 use crate::error::{io_err, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -69,6 +69,10 @@ pub struct UserProfile {
     pub id: String,
     pub name: String,
     pub global_aircraft_preset: AircraftPreset,
+    #[serde(default)]
+    pub helicopter_preset: Option<AircraftPreset>,
+    #[serde(default)]
+    pub ground_preset: Option<AircraftPreset>,
     /// Chave estável: `base_unit_id` (ex.: `f_16c_block_50`), jamais número de linha!
     pub manual_overrides: BTreeMap<String, UnitOverrideEntry>,
     pub updated_at_ms: u128,
@@ -81,8 +85,20 @@ impl UserProfile {
             id: id.into(),
             name: name.into(),
             global_aircraft_preset: preset,
+            helicopter_preset: None,
+            ground_preset: None,
             manual_overrides: BTreeMap::new(),
             updated_at_ms: now_unix_ms(),
+        }
+    }
+
+    pub fn preset_for(&self, category: VehicleCategory) -> AircraftPreset {
+        match category {
+            VehicleCategory::Helicopter => {
+                self.helicopter_preset.unwrap_or(self.global_aircraft_preset)
+            }
+            VehicleCategory::Ground => self.ground_preset.unwrap_or(self.global_aircraft_preset),
+            _ => self.global_aircraft_preset,
         }
     }
 }

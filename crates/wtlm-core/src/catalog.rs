@@ -78,6 +78,7 @@ pub struct UnitMetadata {
 pub struct AircraftEntry {
     pub unit_id: String,
     pub image_slug: String,
+    pub category: VehicleCategory,
     pub nation: String,
     pub rank: u8,
     pub battle_rating: f32,
@@ -217,6 +218,7 @@ pub fn build_aircraft_catalog(
             AircraftEntry {
                 unit_id: meta.unit_id.clone(),
                 image_slug: meta.unit_id.clone(),
+                category: meta.category,
                 nation: meta.nation.clone(),
                 rank: meta.rank,
                 battle_rating: meta.battle_rating,
@@ -253,10 +255,6 @@ pub fn discover_units_from_csv(
 
     let mut catalog = BTreeMap::new();
     for unit_id in base_ids {
-        let category = classify_unit_id(&unit_id);
-        if category != VehicleCategory::Aircraft {
-            continue;
-        }
         let k_shop = format!("{}_shop", unit_id);
         let k_0 = format!("{}_0", unit_id);
         let k_1 = format!("{}_1", unit_id);
@@ -282,7 +280,13 @@ pub fn discover_units_from_csv(
             .unwrap_or(&v_1)
             .to_string();
 
-        let (nation, image_slug) = resolve_unit_nation_and_image(&unit_id, &v_shop);
+        let (category, nation, image_slug) = resolve_unit_details(&unit_id, &v_shop);
+        if !matches!(
+            category,
+            VehicleCategory::Aircraft | VehicleCategory::Helicopter | VehicleCategory::Ground
+        ) {
+            continue;
+        }
         let role = infer_aircraft_role(&unit_id, &v_0);
         let (sym_0, clean_0) = split_wt_prefix_symbol(&v_0);
         let (sym_shop, clean_shop) = split_wt_prefix_symbol(&v_shop);
@@ -294,6 +298,7 @@ pub fn discover_units_from_csv(
             AircraftEntry {
                 unit_id,
                 image_slug,
+                category,
                 nation,
                 rank: 0,
                 battle_rating: 0.0,
@@ -395,47 +400,60 @@ fn classify_unit_id(id: &str) -> VehicleCategory {
     VehicleCategory::Aircraft
 }
 
-/// Resolve a nação oficial e o slug de imagem real a partir dos dados oficiais de `wpcost.blkx`
-/// (com fallback automático de hífen/underscore e variante irmã para IDs legados como `a_26c`, `b_25j_30`, `b_26`).
-fn resolve_unit_nation_and_image(unit_id: &str, shop_name: &str) -> (String, String) {
-    use crate::wpcost_data::OFFICIAL_AIR_UNITS;
+fn parse_cat_str(cat: &str) -> VehicleCategory {
+    match cat {
+        "aircraft" => VehicleCategory::Aircraft,
+        "helicopter" => VehicleCategory::Helicopter,
+        "ground" => VehicleCategory::Ground,
+        _ => VehicleCategory::Unknown,
+    }
+}
+
+/// Resolve categoria (Aircraft / Helicopter / Ground), nação oficial e slug de imagem
+/// usando o catálogo oficial `wpcost.blkx` (excluindo navais) com fallback automático para variantes legadas.
+fn resolve_unit_details(unit_id: &str, shop_name: &str) -> (VehicleCategory, String, String) {
+    use crate::wpcost_data::OFFICIAL_UNITS;
+
+    let heuristic_cat = classify_unit_id(unit_id);
+    if matches!(heuristic_cat, VehicleCategory::Naval | VehicleCategory::Unknown) {
+        return (heuristic_cat, "other".into(), unit_id.to_ascii_lowercase());
+    }
 
     let lower = unit_id.to_ascii_lowercase();
-    if let Ok(idx) = OFFICIAL_AIR_UNITS.binary_search_by_key(&lower.as_str(), |&(k, _)| k) {
-        let (slug, nat) = OFFICIAL_AIR_UNITS[idx];
-        return (nat.to_string(), slug.to_string());
+    if let Ok(idx) = OFFICIAL_UNITS.binary_search_by_key(&lower.as_str(), |&(k, _, _)| k) {
+        let (slug, nat, cat) = OFFICIAL_UNITS[idx];
+        return (parse_cat_str(cat), nat.to_string(), slug.to_string());
     }
 
     let hyphenated = lower.replace('_', "-");
-    if let Ok(idx) = OFFICIAL_AIR_UNITS.binary_search_by_key(&hyphenated.as_str(), |&(k, _)| k) {
-        let (slug, nat) = OFFICIAL_AIR_UNITS[idx];
-        return (nat.to_string(), slug.to_string());
+    if let Ok(idx) = OFFICIAL_UNITS.binary_search_by_key(&hyphenated.as_str(), |&(k, _, _)| k) {
+        let (slug, nat, cat) = OFFICIAL_UNITS[idx];
+        return (parse_cat_str(cat), nat.to_string(), slug.to_string());
     }
 
     let underscored = lower.replace('-', "_");
-    if let Ok(idx) = OFFICIAL_AIR_UNITS.binary_search_by_key(&underscored.as_str(), |&(k, _)| k) {
-        let (slug, nat) = OFFICIAL_AIR_UNITS[idx];
-        return (nat.to_string(), slug.to_string());
+    if let Ok(idx) = OFFICIAL_UNITS.binary_search_by_key(&underscored.as_str(), |&(k, _, _)| k) {
+        let (slug, nat, cat) = OFFICIAL_UNITS[idx];
+        return (parse_cat_str(cat), nat.to_string(), slug.to_string());
     }
 
-    // Busca variante irmã mais próxima (ex.: b_25j_30 -> b_25j_30_vvs_ussr, b_26 -> b_26b_c, b_25 -> b_25j_1)
     let p_us = format!("{}_", underscored);
     let p_hy = format!("{}-", hyphenated);
-    let sibling = OFFICIAL_AIR_UNITS
+    let sibling = OFFICIAL_UNITS
         .iter()
-        .filter(|&&(k, _)| {
+        .filter(|&&(k, _, _)| {
             k.starts_with(&p_us)
                 || k.starts_with(&p_hy)
                 || k.starts_with(&format!("{}b_", underscored))
                 || k.starts_with(&format!("{}j_", underscored))
         })
-        .min_by_key(|&&(k, _)| k.len());
+        .min_by_key(|&&(k, _, _)| k.len());
 
-    if let Some(&(slug, nat)) = sibling {
-        return (nat.to_string(), slug.to_string());
+    if let Some(&(slug, nat, cat)) = sibling {
+        return (parse_cat_str(cat), nat.to_string(), slug.to_string());
     }
 
-    (infer_nation(unit_id, shop_name), lower)
+    (heuristic_cat, infer_nation(unit_id, shop_name), lower)
 }
 
 fn infer_nation(id: &str, shop_name: &str) -> String {

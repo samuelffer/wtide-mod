@@ -4,6 +4,13 @@ export type AircraftPreset =
   | "tactical_short"
   | "generic_family";
 
+export type VehicleCategory =
+  | "aircraft"
+  | "helicopter"
+  | "ground"
+  | "naval"
+  | "unknown";
+
 export type AircraftRole = "fighter" | "strike" | "bomber" | "interceptor";
 
 export interface DetectedInstallation {
@@ -21,6 +28,7 @@ export interface DetectedInstallation {
 export interface AircraftEntry {
   unit_id: string;
   image_slug: string;
+  category: VehicleCategory;
   nation: string;
   rank: number;
   battle_rating: number;
@@ -49,6 +57,8 @@ export interface UserProfile {
   id: string;
   name: string;
   global_aircraft_preset: AircraftPreset;
+  helicopter_preset?: AircraftPreset | null;
+  ground_preset?: AircraftPreset | null;
   manual_overrides: Record<string, UnitOverrideEntry>;
   updated_at_ms: number;
 }
