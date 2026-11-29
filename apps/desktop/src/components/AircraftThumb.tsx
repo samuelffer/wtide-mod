@@ -3,6 +3,7 @@ import { Plane } from "lucide-react";
 
 interface AircraftThumbProps {
   unitId: string;
+  imageSlug?: string;
   name: string;
 }
 
@@ -26,44 +27,54 @@ const STRIP_SUFFIXES = [
   "_early",
 ];
 
-function buildSlugCandidates(unitId: string): string[] {
-  const raw = unitId.toLowerCase();
-  const candidates: string[] = [raw];
+function buildSlugCandidates(unitId: string, imageSlug?: string): string[] {
+  const candidates: string[] = [];
+  const push = (s?: string) => {
+    if (!s) return;
+    const low = s.toLowerCase();
+    if (!candidates.includes(low)) candidates.push(low);
+    const hy = low.replace(/_/g, "-");
+    if (!candidates.includes(hy)) candidates.push(hy);
+    const us = low.replace(/-/g, "_");
+    if (!candidates.includes(us)) candidates.push(us);
+  };
 
-  let stripped = raw;
+  push(imageSlug);
+  push(unitId);
+
+  let stripped = unitId.toLowerCase();
   for (const suffix of STRIP_SUFFIXES) {
     if (stripped.endsWith(suffix)) {
       stripped = stripped.slice(0, -suffix.length);
-      if (stripped && !candidates.includes(stripped)) {
-        candidates.push(stripped);
-      }
+      push(stripped);
     }
   }
 
-  // Fallback para a célula base antes do primeiro '_' (ex.: b-17g_iaf -> b-17g, f-16a_mlu -> f-16a)
-  const firstUnderscore = raw.indexOf("_");
+  const firstUnderscore = unitId.indexOf("_");
   if (firstUnderscore > 0) {
-    const base = raw.slice(0, firstUnderscore);
-    if (!candidates.includes(base)) {
-      candidates.push(base);
-    }
+    push(unitId.slice(0, firstUnderscore));
   }
 
   return candidates;
 }
 
-export const AircraftThumb: React.FC<AircraftThumbProps> = ({ unitId, name }) => {
+export const AircraftThumb: React.FC<AircraftThumbProps> = ({
+  unitId,
+  imageSlug,
+  name,
+}) => {
   const urls = useMemo(() => {
-    const slugs = buildSlugCandidates(unitId);
+    const slugs = buildSlugCandidates(unitId, imageSlug);
     const list: string[] = [];
+    // Prioritize uncropped full studio renders (`images/`) first, then `slots/`
+    for (const s of slugs) {
+      list.push(`https://static.encyclopedia.warthunder.com/images/${s}.png`);
+    }
     for (const s of slugs) {
       list.push(`https://static.encyclopedia.warthunder.com/slots/${s}.png`);
     }
-    for (const s of slugs) {
-      list.push(`https://encyclopedia.warthunder.com/i/slots/${s}.png`);
-    }
     return list;
-  }, [unitId]);
+  }, [unitId, imageSlug]);
 
   const [urlIndex, setUrlIndex] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -71,12 +82,12 @@ export const AircraftThumb: React.FC<AircraftThumbProps> = ({ unitId, name }) =>
   useEffect(() => {
     setUrlIndex(0);
     setLoaded(false);
-  }, [unitId]);
+  }, [unitId, imageSlug]);
 
   const src = urlIndex < urls.length ? urls[urlIndex] : null;
 
   return (
-    <div className="relative h-11 w-24 shrink-0 rounded-md bg-white/[0.03] overflow-hidden flex items-center justify-center p-1.5">
+    <div className="relative h-12 w-28 shrink-0 flex items-center justify-center">
       {(!src || !loaded) && (
         <Plane className="w-4 h-4 text-white/20" strokeWidth={1.6} />
       )}
@@ -91,7 +102,7 @@ export const AircraftThumb: React.FC<AircraftThumbProps> = ({ unitId, name }) =>
             setLoaded(false);
             setUrlIndex((prev) => prev + 1);
           }}
-          className={`max-w-full max-h-full w-auto h-auto object-contain transition-opacity duration-200 ${
+          className={`max-h-full max-w-full w-auto h-auto object-contain transition-opacity duration-200 ${
             loaded ? "opacity-100" : "opacity-0"
           }`}
         />

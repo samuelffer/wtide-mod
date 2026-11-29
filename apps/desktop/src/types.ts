@@ -20,6 +20,7 @@ export interface DetectedInstallation {
 
 export interface AircraftEntry {
   unit_id: string;
+  image_slug: string;
   nation: string;
   rank: number;
   battle_rating: number;

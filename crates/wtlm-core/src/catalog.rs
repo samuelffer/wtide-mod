@@ -77,6 +77,7 @@ pub struct UnitMetadata {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AircraftEntry {
     pub unit_id: String,
+    pub image_slug: String,
     pub nation: String,
     pub rank: u8,
     pub battle_rating: f32,
@@ -215,6 +216,7 @@ pub fn build_aircraft_catalog(
             meta.unit_id.clone(),
             AircraftEntry {
                 unit_id: meta.unit_id.clone(),
+                image_slug: meta.unit_id.clone(),
                 nation: meta.nation.clone(),
                 rank: meta.rank,
                 battle_rating: meta.battle_rating,
@@ -280,7 +282,7 @@ pub fn discover_units_from_csv(
             .unwrap_or(&v_1)
             .to_string();
 
-        let nation = infer_nation(&unit_id, &v_shop);
+        let (nation, image_slug) = resolve_unit_nation_and_image(&unit_id, &v_shop);
         let role = infer_aircraft_role(&unit_id, &v_0);
         let (sym_0, clean_0) = split_wt_prefix_symbol(&v_0);
         let (sym_shop, clean_shop) = split_wt_prefix_symbol(&v_shop);
@@ -291,6 +293,7 @@ pub fn discover_units_from_csv(
             unit_id.clone(),
             AircraftEntry {
                 unit_id,
+                image_slug,
                 nation,
                 rank: 0,
                 battle_rating: 0.0,
@@ -392,6 +395,49 @@ fn classify_unit_id(id: &str) -> VehicleCategory {
     VehicleCategory::Aircraft
 }
 
+/// Resolve a nação oficial e o slug de imagem real a partir dos dados oficiais de `wpcost.blkx`
+/// (com fallback automático de hífen/underscore e variante irmã para IDs legados como `a_26c`, `b_25j_30`, `b_26`).
+fn resolve_unit_nation_and_image(unit_id: &str, shop_name: &str) -> (String, String) {
+    use crate::wpcost_data::OFFICIAL_AIR_UNITS;
+
+    let lower = unit_id.to_ascii_lowercase();
+    if let Ok(idx) = OFFICIAL_AIR_UNITS.binary_search_by_key(&lower.as_str(), |&(k, _)| k) {
+        let (slug, nat) = OFFICIAL_AIR_UNITS[idx];
+        return (nat.to_string(), slug.to_string());
+    }
+
+    let hyphenated = lower.replace('_', "-");
+    if let Ok(idx) = OFFICIAL_AIR_UNITS.binary_search_by_key(&hyphenated.as_str(), |&(k, _)| k) {
+        let (slug, nat) = OFFICIAL_AIR_UNITS[idx];
+        return (nat.to_string(), slug.to_string());
+    }
+
+    let underscored = lower.replace('-', "_");
+    if let Ok(idx) = OFFICIAL_AIR_UNITS.binary_search_by_key(&underscored.as_str(), |&(k, _)| k) {
+        let (slug, nat) = OFFICIAL_AIR_UNITS[idx];
+        return (nat.to_string(), slug.to_string());
+    }
+
+    // Busca variante irmã mais próxima (ex.: b_25j_30 -> b_25j_30_vvs_ussr, b_26 -> b_26b_c, b_25 -> b_25j_1)
+    let p_us = format!("{}_", underscored);
+    let p_hy = format!("{}-", hyphenated);
+    let sibling = OFFICIAL_AIR_UNITS
+        .iter()
+        .filter(|&&(k, _)| {
+            k.starts_with(&p_us)
+                || k.starts_with(&p_hy)
+                || k.starts_with(&format!("{}b_", underscored))
+                || k.starts_with(&format!("{}j_", underscored))
+        })
+        .min_by_key(|&&(k, _)| k.len());
+
+    if let Some(&(slug, nat)) = sibling {
+        return (nat.to_string(), slug.to_string());
+    }
+
+    (infer_nation(unit_id, shop_name), lower)
+}
+
 fn infer_nation(id: &str, shop_name: &str) -> String {
     if shop_name.contains('␗') || id.contains("_china") {
         return "china".into();
@@ -426,7 +472,7 @@ fn infer_nation(id: &str, shop_name: &str) -> String {
     if id.starts_with("spitfire") || id.starts_with("hurricane") || id.starts_with("typhoon") || id.starts_with("tempest") || id.starts_with("lancaster") || id.starts_with("meteor") || id.starts_with("hunter") || id.starts_with("harrier") || id.starts_with("tornado") || id.starts_with("ef_") {
         return "britain".into();
     }
-    if id.starts_with("a6m") || id.starts_with("ki-") || id.starts_with("ki_") || id.starts_with("n1k") || id.starts_with("j2m") || id.starts_with("b7a") || id.starts_with("g4m") || id.starts_with("f-15j") || id.starts_with("f_15j") || id.starts_with("f-2") {
+    if id.starts_with("a5m") || id.starts_with("a6m") || id.starts_with("a7m") || id.starts_with("b5n") || id.starts_with("b6n") || id.starts_with("b7a") || id.starts_with("c6n") || id.starts_with("d3a") || id.starts_with("d4y") || id.starts_with("f1m") || id.starts_with("g4m") || id.starts_with("g5n") || id.starts_with("g8n") || id.starts_with("h6k") || id.starts_with("h8k") || id.starts_with("j1n") || id.starts_with("j2m") || id.starts_with("j5n") || id.starts_with("j6k") || id.starts_with("j7w") || id.starts_with("j8m") || id.starts_with("ki-") || id.starts_with("ki_") || id.starts_with("n1k") || id.starts_with("p1y") || id.starts_with("r2y") || id.starts_with("f-15j") || id.starts_with("f_15j") || id.starts_with("f-2") {
         return "japan".into();
     }
     if id.starts_with("mirage") || id.starts_with("rafale") || id.starts_with("etendard") || id.starts_with("mystere") || id.starts_with("ouragan") || id.starts_with("d520") || id.starts_with("vb_") {

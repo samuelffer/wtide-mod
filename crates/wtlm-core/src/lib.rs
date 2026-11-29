@@ -9,3 +9,4 @@ pub mod provider;
 pub mod storage;
 pub mod validator;
 pub mod vromfs;
+pub mod wpcost_data;

@@ -1,36 +1,42 @@
-# War Thunder Localization Manager (WTLM)
+<div align="center">
+  <img src="wtide_logo.png" alt="WTIDE Logo" width="280" />
+  <h1>WTIDE — War Thunder Localization Manager</h1>
+  <p>
+    Lightweight, 100% offline, open-source (MIT) desktop tool to customize War Thunder aircraft names and HUD markers without breaking after game updates.
+  </p>
+</div>
 
-Ferramenta desktop independente, leve, offline e open-source (MIT) para personalizar nomes e marcadores de aeronaves no **War Thunder** sem quebrar a localização após atualizações do jogo.
+---
 
-## Como funciona
+## How It Works
 
-1. **Zero modificação nos arquivos originais do jogo:** lê `<WT_ROOT>/lang.vromfs.bin` em modo estritamente *somente-leitura* (~150 ms, 100% offline).
-2. **Sobrevive a atualizações automaticamente:** ao abrir o gerenciador após um patch da Steam ou do Gaijin Launcher, ele extrai os arquivos originais atualizados para `lang/` e reaplica suas personalizações em um arquivo separado (`lang/zz_wtlm_overrides.csv`) registrado no final do `localization.blk`.
-3. **Preferências salvas fora do jogo:** seus perfis e edições ficam em JSON atômico (`%APPDATA%\WTLM`), com exportação/importação portátil e restauração limpa em 1 clique.
-4. **Externo e seguro:** não injeta DLL, não lê memória, não toca em executáveis nem interage com o anti-cheat.
+1. **Zero modification to original game files:** WTIDE reads `<WT_ROOT>/lang.vromfs.bin` in strict *read-only* mode (~250 ms, 100% offline).
+2. **Survives every Steam & Gaijin update:** After a patch, WTIDE reads the updated base files from `lang.vromfs.bin` and automatically reapplies your custom names via an isolated override file (`lang/zz_wtlm_overrides.csv`) loaded last by `localization.blk`.
+3. **External safe storage:** Your profiles, custom names, and backups are stored outside the War Thunder folder (`%APPDATA%\WTLM`), with JSON import/export and 1-click **Restore Default**.
+4. **External & Anti-Cheat safe:** No DLL injection, no memory reading, no process hooks, and no modifications to game executables.
 
-## Estrutura
+## Structure
 
-- `crates/wtlm-core` — Motor puro em Rust (detector Steam/Gaijin, extrator *read-only* `vromfs.bin`, parser CSV Dagor, validador pré-commit, backups e rollback).
-- `crates/wtlm-cli` — Interface de linha de comando (`detect`, `status`, `inspect-vromfs`, `poc-demo`).
-- `apps/desktop` — Interface gráfica minimalista (Tauri v2 + React + TypeScript + Tailwind CSS Material Design 3).
-- `docs/` & `plan.md` — Pesquisa técnica, arquitetura e decisões do projeto.
+- `crates/wtlm-core` — Pure Rust core engine (Steam/Gaijin detector, read-only `vromfs.bin` reader, Dagor CSV parser, integrity validator, backups, and rollback).
+- `crates/wtlm-cli` — CLI utility (`detect`, `status`, `inspect-vromfs`, `poc-demo`).
+- `apps/desktop` — Portable desktop app (Tauri v2 + React + TypeScript + Tailwind CSS).
+- `build/` — Portable `WTIDE.exe` built automatically via GitHub Actions.
 
-## Desenvolvimento local
+## Local Development
 
 ```bash
-# Testar o motor Rust
+# Run Rust core tests
 cargo test --workspace --release
 
-# Executar a demonstração em sandbox isolado
+# Run sandbox PoC demo
 cargo run --release -p wtlm-cli -- poc-demo
 
-# Rodar a interface desktop (requer Visual Studio Build Tools C++ no Windows)
+# Run desktop app in dev mode
 cd apps/desktop
 npm install
 npm run tauri dev
 ```
 
-## Licença
+## License
 
-MIT — veja [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).
