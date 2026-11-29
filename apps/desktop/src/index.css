@@ -15,7 +15,7 @@ html {
 
 html,
 body {
-  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
   background-color: var(--wtide-bg);
   color: #e5e5e5;
   -webkit-font-smoothing: antialiased;

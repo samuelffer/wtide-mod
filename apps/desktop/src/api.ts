@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { message, open, save } from "@tauri-apps/plugin-dialog";
 import type {
   DetectionResponse,
   DiffPreviewItem,
@@ -57,6 +57,10 @@ export const api = {
 
   openExternalUrl: (url: string) =>
     invoke<void>("open_external_url", { url }),
+
+  showWarningDialog: async (text: string, title = "Close War Thunder To Edit") => {
+    await message(text, { title, kind: "warning" });
+  },
 
   performSelfUpdate: (downloadUrl: string) =>
     invoke<void>("perform_self_update", { downloadUrl }),

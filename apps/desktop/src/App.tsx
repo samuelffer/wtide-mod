@@ -22,7 +22,7 @@ import type {
   WorkspacePayload,
 } from "./types";
 
-const APP_VERSION = "0.1.7";
+const APP_VERSION = "0.1.8";
 const GITHUB_REPO_URL = "https://github.com/samuelffer/wtide-mod";
 const UPDATE_MANIFEST_URL =
   "https://raw.githubusercontent.com/samuelffer/wtide-mod/antigravity/build/version.json";
@@ -143,6 +143,12 @@ export default function App() {
         setWtRoot(firstPath);
         const ws = await api.loadWorkspace(firstPath);
         setWorkspace(ws);
+        if (ws.game_running) {
+          void api.showWarningDialog(
+            "War Thunder is currently running.\n\nPlease close War Thunder before editing or applying localization changes.",
+            "Close War Thunder To Edit"
+          );
+        }
       }
     } catch (e) {
       notify("err", `Failed to read War Thunder folder: ${String(e)}`);
@@ -177,10 +183,41 @@ export default function App() {
       const ws = await api.loadWorkspace(picked);
       setWorkspace(ws);
       notify("ok", `Loaded ${ws.aircraft.length} vehicles safely.`);
+      if (ws.game_running) {
+        void api.showWarningDialog(
+          "War Thunder is currently running.\n\nPlease close War Thunder before editing or applying localization changes.",
+          "Close War Thunder To Edit"
+        );
+      }
     } catch (e) {
       notify("err", String(e));
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function ensureGameClosed(): Promise<boolean> {
+    if (!workspace || !wtRoot) return false;
+    try {
+      const refreshed = await api.loadWorkspace(wtRoot);
+      setWorkspace(refreshed);
+      if (refreshed.game_running) {
+        await api.showWarningDialog(
+          "War Thunder is currently running.\n\nPlease close War Thunder before editing or applying localization changes.",
+          "Close War Thunder To Edit"
+        );
+        return false;
+      }
+      return true;
+    } catch {
+      if (workspace.game_running) {
+        await api.showWarningDialog(
+          "War Thunder is currently running.\n\nPlease close War Thunder before editing or applying localization changes.",
+          "Close War Thunder To Edit"
+        );
+        return false;
+      }
+      return true;
     }
   }
 
@@ -211,6 +248,7 @@ export default function App() {
 
   async function saveInspector() {
     if (!workspace || !selectedVehicle) return;
+    if (!(await ensureGameClosed())) return;
     const entry: UnitOverrideEntry = simpleMode
       ? {
           shop: draftUnified.trim() || null,
@@ -273,8 +311,14 @@ export default function App() {
     }
   }
 
+  async function handleClickApply() {
+    if (!(await ensureGameClosed())) return;
+    setShowActivateConfirm(true);
+  }
+
   async function handleRestore() {
     if (!wtRoot) return;
+    if (!(await ensureGameClosed())) return;
     setBusy(true);
     try {
       await api.restoreOriginal(wtRoot);
@@ -396,7 +440,7 @@ export default function App() {
       {/* Top Bar: Flat Utilitarian Title + Tabs + GitHub */}
       <header className="h-9 px-3 bg-[#1c1c1c] border-b border-[#2a2a2a] flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-4 h-full">
-          <span className="text-[13px] font-bold tracking-tight text-white">
+          <span className="text-[13px] font-semibold tracking-tight text-white">
             WTIDE Mod
           </span>
 
@@ -517,7 +561,7 @@ export default function App() {
             {workspace.mod_active && (
               <button
                 onClick={() => void handleRestore()}
-                disabled={busy || workspace.game_running}
+                disabled={busy}
                 className="px-2.5 py-1 border border-[#333333] bg-[#202020] hover:bg-[#2a2a2a] text-[12px] font-medium text-[#d4d4d4] flex items-center gap-1.5 transition disabled:opacity-40"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -526,12 +570,12 @@ export default function App() {
             )}
 
             <button
-              onClick={() => setShowActivateConfirm(true)}
-              disabled={busy || workspace.game_running}
-              className="px-3 py-1 bg-[#9e2424] hover:bg-[#b52a2a] border border-[#9e2424] text-[12px] font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-40"
+              onClick={() => void handleClickApply()}
+              disabled={busy}
+              className="px-3.5 py-1 bg-[#1f7a3e] hover:bg-[#25904a] border border-[#2b9950] text-[12px] font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-40"
             >
               {busy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-              {workspace.mod_active ? "Update Mod" : "Apply Mod"}
+              Apply
             </button>
           </div>
         </div>
@@ -901,7 +945,7 @@ export default function App() {
                 />
                 <span className="text-[#d4d4d4]">
                   {workspace.game_running
-                    ? "Game Running (Locked)"
+                    ? "Close War Thunder To Edit"
                     : workspace.mod_active
                     ? "Mod Active"
                     : "Original Game"}
@@ -1009,7 +1053,7 @@ export default function App() {
               </button>
               <button
                 onClick={() => void confirmAndApplyMod()}
-                className="px-3.5 py-1.5 bg-[#9e2424] hover:bg-[#b52a2a] text-[12px] font-semibold text-white transition"
+                className="px-3.5 py-1.5 bg-[#1f7a3e] hover:bg-[#25904a] text-[12px] font-semibold text-white transition"
               >
                 Confirm &amp; Apply
               </button>
