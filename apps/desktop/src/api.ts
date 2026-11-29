@@ -54,4 +54,10 @@ export const api = {
     if (!selected || Array.isArray(selected)) return null;
     return selected;
   },
+
+  openExternalUrl: (url: string) =>
+    invoke<void>("open_external_url", { url }),
+
+  performSelfUpdate: (downloadUrl: string) =>
+    invoke<void>("perform_self_update", { downloadUrl }),
 };

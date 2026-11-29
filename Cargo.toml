@@ -9,9 +9,9 @@ exclude = [
 ]
 
 [workspace.package]
-version = "0.1.0-poc"
+version = "0.1.4"
 edition = "2021"
-license = "MIT"
+license = "LicenseRef-Proprietary"
 
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }

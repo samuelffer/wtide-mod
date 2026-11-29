@@ -1,3 +1,4 @@
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -5,11 +6,13 @@ import {
   Download,
   FolderOpen,
   Lock,
+  Minus,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
   Sparkles,
+  Square,
   Upload,
   X,
 } from "lucide-react";
@@ -24,7 +27,17 @@ import type {
   WorkspacePayload,
 } from "./types";
 
+const APP_VERSION = "0.1.4";
+const GITHUB_REPO_URL = "https://github.com/samuelffer/wtide-mod";
+const UPDATE_MANIFEST_URL =
+  "https://raw.githubusercontent.com/samuelffer/wtide-mod/antigravity/build/version.json";
+
 type ActiveView = "aircraft" | "protection";
+
+interface UpdateInfo {
+  version: string;
+  download_url: string;
+}
 
 const NATIONS = [
   { id: "all", label: "All Nations" },
@@ -39,6 +52,18 @@ const NATIONS = [
   { id: "sweden", label: "Sweden" },
   { id: "israel", label: "Israel" },
 ];
+
+function isNewerVersion(remote: string, current: string): boolean {
+  const r = remote.split(".").map((n) => parseInt(n, 10) || 0);
+  const c = current.split(".").map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(r.length, c.length); i++) {
+    const rv = r[i] ?? 0;
+    const cv = c[i] ?? 0;
+    if (rv > cv) return true;
+    if (rv < cv) return false;
+  }
+  return false;
+}
 
 function computePreviewName(
   a: AircraftEntry,
@@ -67,6 +92,10 @@ export default function App() {
   const [draft1, setDraft1] = useState("");
   const [draft2, setDraft2] = useState("");
 
+  const [pendingUpdate, setPendingUpdate] = useState<UpdateInfo | null>(null);
+  const [showUpdatePrompt, setShowUpdatePrompt] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
+
   const [busy, setBusy] = useState(false);
   const [loadingBoot, setLoadingBoot] = useState(true);
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(
@@ -77,6 +106,22 @@ export default function App() {
     setBanner({ kind, text });
     window.setTimeout(() => setBanner(null), 5000);
   };
+
+  async function checkUpdates() {
+    try {
+      const res = await fetch(`${UPDATE_MANIFEST_URL}?t=${Date.now()}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as UpdateInfo;
+      if (data.version && isNewerVersion(data.version, APP_VERSION)) {
+        setPendingUpdate(data);
+        setShowUpdatePrompt(true);
+      }
+    } catch {
+      // Offline or manifest unavailable — stay silent
+    }
+  }
 
   async function bootDetect() {
     setLoadingBoot(true);
@@ -97,7 +142,20 @@ export default function App() {
 
   useEffect(() => {
     void bootDetect();
+    void checkUpdates();
   }, []);
+
+  async function handleRunSelfUpdate() {
+    if (!pendingUpdate) return;
+    setUpdatingApp(true);
+    try {
+      await api.performSelfUpdate(pendingUpdate.download_url);
+    } catch (e) {
+      setUpdatingApp(false);
+      setShowUpdatePrompt(false);
+      notify("err", `Update failed: ${String(e)}`);
+    }
+  }
 
   async function handleSelectFolder() {
     const picked = await api.pickGameFolder();
@@ -107,7 +165,7 @@ export default function App() {
       setWtRoot(picked);
       const ws = await api.loadWorkspace(picked);
       setWorkspace(ws);
-      notify("ok", `Loaded ${ws.aircraft.length} aircraft safely in read-only mode.`);
+      notify("ok", `Loaded ${ws.aircraft.length} aircraft safely.`);
     } catch (e) {
       notify("err", String(e));
     } finally {
@@ -209,7 +267,7 @@ export default function App() {
       await api.restoreOriginal(wtRoot);
       const refreshed = await api.loadWorkspace(wtRoot);
       setWorkspace(refreshed);
-      notify("ok", "Restored 100% original War Thunder localization.");
+      notify("ok", "Restored original War Thunder localization.");
     } catch (e) {
       notify("err", String(e));
     } finally {
@@ -261,84 +319,161 @@ export default function App() {
       ? "vanilla"
       : "full_designation";
 
+  const appWindow = getCurrentWindow();
+
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[#0d0e11] text-[#f4f4f6] select-none">
-      {/* Unified Header: Brand Logo + Filters + 2-Option Mode Switcher + Apply */}
-      <header className="px-5 py-3 bg-[#13151a] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3 shrink-0">
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="h-screen overflow-hidden flex flex-col bg-[#0d0e11] text-[#f4f4f6] select-none border border-white/[0.08]">
+      {/* Custom Frameless Titlebar */}
+      <div
+        onMouseDown={(e) => {
+          if ((e.target as HTMLElement).closest("button")) return;
+          void appWindow.startDragging();
+        }}
+        onDoubleClick={(e) => {
+          if ((e.target as HTMLElement).closest("button")) return;
+          void appWindow.toggleMaximize();
+        }}
+        className="h-10 px-4 bg-[#0a0b0e] border-b border-white/[0.06] flex items-center justify-between shrink-0"
+      >
+        <div className="flex items-center gap-2.5">
           <img
             src={wtideLogo}
             alt="WTIDE"
-            className="h-8 w-auto object-contain shrink-0"
+            className="h-5 w-auto object-contain pointer-events-none"
           />
-
-          {workspace && (
-            <>
-              <div className="inline-flex p-0.5 rounded-lg bg-white/[0.05]">
-                <button
-                  onClick={() => setView("aircraft")}
-                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition ${
-                    view === "aircraft"
-                      ? "bg-white/[0.12] text-white"
-                      : "text-[#9ca3af] hover:text-white"
-                  }`}
-                >
-                  Aircraft
-                </button>
-                <button
-                  onClick={() => setView("protection")}
-                  className={`px-3 py-1.5 rounded-md text-[12px] font-medium flex items-center gap-1.5 transition ${
-                    view === "protection"
-                      ? "bg-white/[0.12] text-white"
-                      : "text-[#9ca3af] hover:text-white"
-                  }`}
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#34d399]" />
-                  Safety & Backups
-                </button>
-              </div>
-
-              {view === "aircraft" && (
-                <>
-                  <div className="relative w-60">
-                    <Search className="w-3.5 h-3.5 text-[#6b7280] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      placeholder="Search aircraft..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0d0e11] text-[12px] text-white placeholder-[#6b7280] focus:outline-none focus:ring-1 focus:ring-[#b62a2a]"
-                    />
-                  </div>
-
-                  <select
-                    value={nation}
-                    onChange={(e) => setNation(e.target.value)}
-                    className="px-3 py-1.5 rounded-lg bg-[#0d0e11] text-[12px] text-[#e5e7eb] focus:outline-none focus:ring-1 focus:ring-[#b62a2a]"
-                  >
-                    {NATIONS.map((n) => (
-                      <option key={n.id} value={n.id} className="bg-[#15171c]">
-                        {n.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  <button
-                    onClick={() => setOnlyModified((v) => !v)}
-                    className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition ${
-                      onlyModified
-                        ? "bg-[#b62a2a]/25 text-[#fca5a5]"
-                        : "bg-white/[0.05] text-[#9ca3af] hover:text-white"
-                    }`}
-                  >
-                    Customized ({modifiedCount})
-                  </button>
-                </>
-              )}
-            </>
-          )}
+          <span className="text-[12px] font-semibold tracking-tight text-[#d1d5db]">
+            War Thunder Localization Manager
+          </span>
         </div>
 
-        {workspace && (
+        <div className="flex items-center gap-2">
+          {/* Pending Update Pill (if user deferred update) */}
+          {pendingUpdate && (
+            <button
+              onClick={() => setShowUpdatePrompt(true)}
+              className="px-2.5 py-1 rounded-md bg-[#1d4ed8]/25 hover:bg-[#1d4ed8]/40 text-[#60a5fa] text-[11px] font-medium flex items-center gap-1.5 transition"
+              title="Click to update WTIDE"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                className="w-3.5 h-3.5 fill-current"
+                aria-hidden="true"
+              >
+                <path d="M8 1.5a.75.75 0 0 1 .75.75v6.69l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 13a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z" />
+              </svg>
+              Update v{pendingUpdate.version}
+            </button>
+          )}
+
+          {/* Powered by GitHub Badge */}
+          <button
+            onClick={() => void api.openExternalUrl(GITHUB_REPO_URL)}
+            className="px-2.5 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.09] text-[#cbd5e1] text-[11px] font-medium flex items-center gap-1.5 transition"
+            title="Open WTIDE on GitHub"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              className="w-3.5 h-3.5 fill-current"
+              aria-hidden="true"
+            >
+              <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z" />
+            </svg>
+            Powered by GitHub
+          </button>
+
+          {/* Custom Window Controls */}
+          <div className="flex items-center ml-1">
+            <button
+              onClick={() => void appWindow.minimize()}
+              className="w-8 h-7 flex items-center justify-center rounded-md text-[#9ca3af] hover:bg-white/[0.08] hover:text-white transition"
+              aria-label="Minimize"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => void appWindow.toggleMaximize()}
+              className="w-8 h-7 flex items-center justify-center rounded-md text-[#9ca3af] hover:bg-white/[0.08] hover:text-white transition"
+              aria-label="Maximize"
+            >
+              <Square className="w-3 h-3" />
+            </button>
+            <button
+              onClick={() => void appWindow.close()}
+              className="w-8 h-7 flex items-center justify-center rounded-md text-[#9ca3af] hover:bg-[#b62a2a] hover:text-white transition"
+              aria-label="Close"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Controls Toolbar */}
+      {workspace && (
+        <header className="px-5 py-2.5 bg-[#13151a] border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="inline-flex p-0.5 rounded-lg bg-white/[0.05]">
+              <button
+                onClick={() => setView("aircraft")}
+                className={`px-3 py-1.5 rounded-md text-[12px] font-medium transition ${
+                  view === "aircraft"
+                    ? "bg-white/[0.12] text-white"
+                    : "text-[#9ca3af] hover:text-white"
+                }`}
+              >
+                Aircraft
+              </button>
+              <button
+                onClick={() => setView("protection")}
+                className={`px-3 py-1.5 rounded-md text-[12px] font-medium flex items-center gap-1.5 transition ${
+                  view === "protection"
+                    ? "bg-white/[0.12] text-white"
+                    : "text-[#9ca3af] hover:text-white"
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#34d399]" />
+                Safety & Backups
+              </button>
+            </div>
+
+            {view === "aircraft" && (
+              <>
+                <div className="relative w-64">
+                  <Search className="w-3.5 h-3.5 text-[#6b7280] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search aircraft..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0d0e11] text-[12px] text-white placeholder-[#6b7280] focus:outline-none focus:ring-1 focus:ring-[#b62a2a]"
+                  />
+                </div>
+
+                <select
+                  value={nation}
+                  onChange={(e) => setNation(e.target.value)}
+                  className="px-3 py-1.5 rounded-lg bg-[#0d0e11] text-[12px] text-[#e5e7eb] focus:outline-none focus:ring-1 focus:ring-[#b62a2a]"
+                >
+                  {NATIONS.map((n) => (
+                    <option key={n.id} value={n.id} className="bg-[#15171c]">
+                      {n.label}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  onClick={() => setOnlyModified((v) => !v)}
+                  className={`px-3 py-1.5 rounded-lg text-[12px] font-medium transition ${
+                    onlyModified
+                      ? "bg-[#b62a2a]/25 text-[#fca5a5]"
+                      : "bg-white/[0.05] text-[#9ca3af] hover:text-white"
+                  }`}
+                >
+                  Customized ({modifiedCount})
+                </button>
+              </>
+            )}
+          </div>
+
           <div className="flex items-center gap-2.5">
             <div className="inline-flex p-0.5 rounded-lg bg-white/[0.05]">
               <button
@@ -387,8 +522,8 @@ export default function App() {
               {workspace.mod_active ? "Update Mod" : "Apply Mod"}
             </button>
           </div>
-        )}
-      </header>
+        </header>
+      )}
 
       {/* Feedback Banner */}
       {banner && (
@@ -410,7 +545,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Main Scrollable Content */}
+      {/* Main Content */}
       <main className="flex-1 min-h-0 flex flex-col">
         {loadingBoot ? (
           <div className="flex-1 flex items-center justify-center text-[13px] text-[#9ca3af]">
@@ -422,14 +557,14 @@ export default function App() {
               <img
                 src={wtideLogo}
                 alt="WTIDE"
-                className="h-12 w-auto mx-auto mb-5 object-contain"
+                className="h-14 w-auto mx-auto mb-5 object-contain"
               />
               <h2 className="text-[16px] font-semibold text-white mb-2">
                 Select War Thunder Folder
               </h2>
               <p className="text-[13px] text-[#9ca3af] leading-relaxed mb-6">
                 Choose your main War Thunder directory (containing{" "}
-                <span className="text-white font-medium">lang.vromfs.bin</span>). WTIDE reads it in read-only mode and never alters original game files.
+                <span className="text-white font-medium">lang.vromfs.bin</span>). WTIDE reads it in read-only mode without modifying original game files.
               </p>
               <button
                 onClick={() => void handleSelectFolder()}
@@ -441,7 +576,6 @@ export default function App() {
           </div>
         ) : view === "aircraft" ? (
           <div className="flex-1 min-h-0 flex flex-col">
-            {/* Aligned Table Column Headers */}
             <div className="grid grid-cols-[120px_minmax(220px,1.5fr)_minmax(180px,1fr)_minmax(220px,1.3fr)_80px] items-center gap-4 px-5 h-9 bg-[#15171c] border-b border-white/[0.06] text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af] shrink-0">
               <div>Preview</div>
               <div>Aircraft</div>
@@ -450,7 +584,6 @@ export default function App() {
               <div className="text-right">Action</div>
             </div>
 
-            {/* Scrollable Aircraft Rows */}
             <div className="flex-1 overflow-y-auto divide-y divide-white/[0.04]">
               {filteredAircraft.slice(0, 250).map((a) => {
                 const ovr = workspace.profile.manual_overrides[a.unit_id];
@@ -515,34 +648,34 @@ export default function App() {
             </div>
           </div>
         ) : (
-          /* Safety & Backups View (Plain Gamer-Friendly Language) */
+          /* Safety & Backups View (Clean & Professional) */
           <div className="flex-1 overflow-y-auto p-6">
             <div className="max-w-5xl mx-auto space-y-4">
               <section className="grid md:grid-cols-3 gap-3.5">
                 <div className="bg-[#15171c] rounded-2xl p-5">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af]">
-                    Original Game Files
+                    Game Archive Integrity
                   </div>
                   <div className="text-[14px] font-semibold text-white mt-1.5">
-                    100% Untouched by WTIDE
+                    lang.vromfs.bin (Read-Only)
                   </div>
                   <p className="text-[12px] text-[#9ca3af] mt-2 leading-relaxed">
-                    WTIDE never modifies your Steam or Gaijin executables or core archives. When War Thunder releases a new update, Steam updates your game normally.
+                    Steam and Gaijin Launcher executables and core packs remain unmodified. Game updates install normally without interference.
                   </p>
                   <div className="mt-3 text-[11px] font-medium text-[#34d399]">
-                    Status: Verified Safe (Read-Only)
+                    Status: Verified Original
                   </div>
                 </div>
 
                 <div className="bg-[#15171c] rounded-2xl p-5">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af]">
-                    How Your Custom Names Work
+                    Localization Override
                   </div>
                   <div className="text-[14px] font-semibold text-white mt-1.5">
-                    Separate Custom Text File
+                    Separate Custom Layer
                   </div>
                   <p className="text-[12px] text-[#9ca3af] mt-2 leading-relaxed">
-                    Your custom aircraft names live in a separate text file. After any game update, simply open WTIDE and click Update Mod to keep new planes and your old edits together.
+                    Custom aircraft labels are written to an isolated override file. After a patch, WTIDE refreshes the base files and reapplies your edits.
                   </p>
                   <div className="mt-3 text-[11px] text-[#d1d5db]">
                     State: {workspace.mod_active ? "Active in War Thunder" : "Original Game"}
@@ -551,13 +684,13 @@ export default function App() {
 
                 <div className="bg-[#15171c] rounded-2xl p-5">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9ca3af]">
-                    Automatic Backups
+                    Local Snapshots
                   </div>
                   <div className="text-[14px] font-semibold text-white mt-1.5">
                     {workspace.backup_count} safety backups saved
                   </div>
                   <p className="text-[12px] text-[#9ca3af] mt-2 leading-relaxed">
-                    Your custom names and backups are stored safely outside the game folder so you never lose them.
+                    Profiles and restore points are stored externally from the game folder:
                   </p>
                   <div className="mt-2 text-[11px] text-[#9ca3af] truncate">
                     {workspace.vault_path}
@@ -597,9 +730,9 @@ export default function App() {
         )}
       </main>
 
-      {/* Blender-style Rectangular Bottom Status Bar (with File/JSON Actions) */}
+      {/* Blender-style Bottom Status Bar */}
       <footer className="h-8 px-4 bg-[#090a0d] border-t border-white/[0.07] flex items-center justify-between text-[11px] text-[#9ca3af] shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             onClick={() => void handleSelectFolder()}
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[#e5e7eb] transition shrink-0"
@@ -676,9 +809,58 @@ export default function App() {
               <span className="text-white/15">|</span>
             </>
           )}
-          <span className="text-white font-semibold">WTIDE v0.1.3</span>
+          <span className="text-white font-semibold">WTIDE v{APP_VERSION}</span>
         </div>
       </footer>
+
+      {/* GitHub Auto-Update Prompt Modal */}
+      {showUpdatePrompt && pendingUpdate && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#171920] rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#1d4ed8]/20 text-[#60a5fa] flex items-center justify-center shrink-0">
+                <svg
+                  viewBox="0 0 16 16"
+                  className="w-5 h-5 fill-current"
+                  aria-hidden="true"
+                >
+                  <path d="M8 1.5a.75.75 0 0 1 .75.75v6.69l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 13a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z" />
+                </svg>
+              </div>
+              <div>
+                <h3 className="text-[15px] font-semibold text-white">
+                  WTIDE Update Available on GitHub
+                </h3>
+                <p className="text-[12px] text-[#9ca3af]">
+                  Current: v{APP_VERSION} → New: v{pendingUpdate.version}
+                </p>
+              </div>
+            </div>
+
+            <p className="text-[13px] text-[#d1d5db] leading-relaxed">
+              A new version of WTIDE is ready on GitHub. Would you like to download and install it automatically now? Your saved profiles and backups will remain untouched.
+            </p>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setShowUpdatePrompt(false)}
+                disabled={updatingApp}
+                className="px-4 py-2 rounded-lg text-[12px] font-medium bg-white/[0.07] hover:bg-white/[0.12] text-white transition disabled:opacity-40"
+              >
+                Later
+              </button>
+              <button
+                onClick={() => void handleRunSelfUpdate()}
+                disabled={updatingApp}
+                className="px-4 py-2 rounded-lg text-[12px] font-semibold bg-[#1d4ed8] hover:bg-[#2563eb] text-white flex items-center gap-1.5 transition disabled:opacity-60"
+              >
+                {updatingApp && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                {updatingApp ? "Downloading & Installing..." : "Update Now"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Confirmation Modal */}
       {showActivateConfirm && workspace && (

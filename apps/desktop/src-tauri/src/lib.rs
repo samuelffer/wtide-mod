@@ -260,8 +260,94 @@ fn import_preset_file(src_path: String) -> Result<UserProfile, String> {
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only HTTPS URLs are permitted.".into());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("cmd")
+            .args(["/c", "start", "", &url])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn perform_self_update(download_url: String) -> Result<(), String> {
+    if !download_url.starts_with("https://github.com/samuelffer/wtide-mod/") {
+        return Err("Untrusted update source URL.".into());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let current_exe =
+            std::env::current_exe().map_err(|e| format!("Failed to locate executable: {}", e))?;
+        let new_exe = current_exe.with_extension("exe.new");
+        let old_exe = current_exe.with_extension("exe.old");
+
+        if new_exe.exists() {
+            let _ = fs::remove_file(&new_exe);
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            let script = format!(
+                "Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing",
+                download_url.replace('\'', "''"),
+                new_exe.to_string_lossy().replace('\'', "''")
+            );
+            let status = std::process::Command::new("powershell")
+                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+                .creation_flags(CREATE_NO_WINDOW)
+                .status()
+                .map_err(|e| format!("Failed to run downloader: {}", e))?;
+            if !status.success() {
+                return Err("Failed to download update from GitHub.".into());
+            }
+        }
+
+        let bytes = fs::read(&new_exe)
+            .map_err(|e| format!("Downloaded update could not be read: {}", e))?;
+        if bytes.len() < 1_000_000 || !bytes.starts_with(b"MZ") {
+            let _ = fs::remove_file(&new_exe);
+            return Err("Downloaded file is not a valid Windows executable.".into());
+        }
+
+        if old_exe.exists() {
+            let _ = fs::remove_file(&old_exe);
+        }
+        fs::rename(&current_exe, &old_exe)
+            .map_err(|e| format!("Could not swap running executable: {}", e))?;
+        if let Err(e) = fs::rename(&new_exe, &current_exe) {
+            let _ = fs::rename(&old_exe, &current_exe);
+            return Err(format!("Could not install new executable: {}", e));
+        }
+
+        std::process::Command::new(&current_exe)
+            .spawn()
+            .map_err(|e| format!("Update installed, failed to relaunch: {}", e))?;
+        std::process::exit(0);
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if let Ok(exe) = std::env::current_exe() {
+        let old = exe.with_extension("exe.old");
+        if old.exists() {
+            let _ = fs::remove_file(old);
+        }
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
@@ -273,6 +359,8 @@ pub fn run() {
             restore_original,
             export_preset_file,
             import_preset_file,
+            open_external_url,
+            perform_self_update,
         ])
         .run(tauri::generate_context!())
         .expect("failed to start WTIDE");

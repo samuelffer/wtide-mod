@@ -2,7 +2,7 @@
   <img src="wtide_logo.png" alt="WTIDE Logo" width="280" />
   <h1>WTIDE — War Thunder Localization Manager</h1>
   <p>
-    Lightweight, 100% offline, open-source (MIT) desktop tool to customize War Thunder aircraft names and HUD markers without breaking after game updates.
+    Lightweight, 100% offline desktop tool to customize War Thunder aircraft names and HUD markers without breaking after game updates.
   </p>
 </div>
 
@@ -39,4 +39,5 @@ npm run tauri dev
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+All Rights Reserved — Proprietary Software © 2026 Samuel Ferreira (`samuelffer`). See [LICENSE](LICENSE).
+Modification, derivative works, or unauthorized redistribution are strictly prohibited.

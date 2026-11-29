@@ -48,7 +48,7 @@ jobs:
         working-directory: apps/desktop
         run: npx tauri build --no-bundle
 
-      - name: Commit WTIDE.exe into build/ folder on antigravity branch
+      - name: Commit WTIDE.exe and version.json into build/ folder on antigravity branch
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
@@ -56,13 +56,21 @@ jobs:
           $hash = (Get-FileHash "build/WTIDE.exe" -Algorithm SHA256).Hash
           "$hash  WTIDE.exe" | Out-File -Encoding ascii "build/WTIDE-SHA256.txt"
 
+          $conf = Get-Content "apps/desktop/src-tauri/tauri.conf.json" | ConvertFrom-Json
+          $manifest = @{
+            version = $conf.version
+            sha256 = $hash
+            download_url = "https://github.com/samuelffer/wtide-mod/raw/antigravity/build/WTIDE.exe"
+          } | ConvertTo-Json
+          $manifest | Out-File -Encoding utf8 "build/version.json"
+
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f build/WTIDE.exe build/WTIDE-SHA256.txt
+          git add -f build/WTIDE.exe build/WTIDE-SHA256.txt build/version.json
           if (git diff --cached --quiet) {
             Write-Output "No changes in build/WTIDE.exe"
           } else {
-            git commit -m "chore(build): update portable WTIDE.exe [skip ci]"
+            git commit -m "chore(build): update portable WTIDE.exe v$($conf.version) [skip ci]"
             git pull --rebase origin antigravity
             git push origin HEAD:antigravity
           }
