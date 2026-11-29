@@ -283,7 +283,7 @@ pub fn discover_units_from_csv(
         let (category, nation, image_slug) = resolve_unit_details(&unit_id, &v_shop);
         if !matches!(
             category,
-            VehicleCategory::Aircraft | VehicleCategory::Helicopter | VehicleCategory::Ground
+            VehicleCategory::Aircraft | VehicleCategory::Helicopter
         ) {
             continue;
         }

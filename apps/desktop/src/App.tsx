@@ -23,12 +23,12 @@ import type {
   WorkspacePayload,
 } from "./types";
 
-const APP_VERSION = "0.1.5";
+const APP_VERSION = "0.1.6";
 const GITHUB_REPO_URL = "https://github.com/samuelffer/wtide-mod";
 const UPDATE_MANIFEST_URL =
   "https://raw.githubusercontent.com/samuelffer/wtide-mod/antigravity/build/version.json";
 
-type ActiveTab = "all" | "aircraft" | "helicopter" | "ground" | "protection";
+type ActiveTab = "all" | "aircraft" | "helicopter" | "protection";
 
 interface UpdateInfo {
   version: string;
@@ -52,7 +52,6 @@ const NATIONS = [
 const CATEGORY_SHORT: Record<string, string> = {
   aircraft: "AIR",
   helicopter: "HELI",
-  ground: "TANK",
 };
 
 function isNewerVersion(remote: string, current: string): boolean {
@@ -198,21 +197,17 @@ export default function App() {
       updated = {
         ...prev,
         global_aircraft_preset: preset,
-        // Preserve explicit overrides for other categories if they weren't set yet
+        // Preserve explicit overrides for helicopters if they weren't set yet
         helicopter_preset: prev.helicopter_preset ?? prev.global_aircraft_preset,
-        ground_preset: prev.ground_preset ?? prev.global_aircraft_preset,
       };
     } else if (tab === "helicopter") {
       updated = { ...prev, helicopter_preset: preset };
-    } else if (tab === "ground") {
-      updated = { ...prev, ground_preset: preset };
     } else {
-      // "all" or "protection": apply across all vehicle categories at once
+      // "all" or "protection": apply across both vehicle categories at once
       updated = {
         ...prev,
         global_aircraft_preset: preset,
         helicopter_preset: preset,
-        ground_preset: preset,
       };
     }
 
@@ -334,16 +329,14 @@ export default function App() {
   }
 
   const categoryCounts = useMemo(() => {
-    if (!workspace) return { all: 0, aircraft: 0, helicopter: 0, ground: 0 };
+    if (!workspace) return { all: 0, aircraft: 0, helicopter: 0 };
     let aircraft = 0;
     let helicopter = 0;
-    let ground = 0;
     for (const v of workspace.aircraft) {
       if (v.category === "aircraft") aircraft++;
       else if (v.category === "helicopter") helicopter++;
-      else if (v.category === "ground") ground++;
     }
-    return { all: workspace.aircraft.length, aircraft, helicopter, ground };
+    return { all: workspace.aircraft.length, aircraft, helicopter };
   }, [workspace]);
 
   const filteredVehicles = useMemo(() => {
@@ -352,7 +345,6 @@ export default function App() {
     return workspace.aircraft.filter((a) => {
       if (tab === "aircraft" && a.category !== "aircraft") return false;
       if (tab === "helicopter" && a.category !== "helicopter") return false;
-      if (tab === "ground" && a.category !== "ground") return false;
       if (nation !== "all" && a.nation !== nation) return false;
       const hasOvr = Boolean(workspace.profile.manual_overrides[a.unit_id]);
       if (onlyModified && !hasOvr) return false;
@@ -378,11 +370,6 @@ export default function App() {
         ? "vanilla"
         : "full_designation";
     }
-    if (tab === "ground") {
-      return (p.ground_preset ?? p.global_aircraft_preset) === "vanilla"
-        ? "vanilla"
-        : "full_designation";
-    }
     return p.global_aircraft_preset === "vanilla" ? "vanilla" : "full_designation";
   }, [workspace, tab]);
 
@@ -391,8 +378,6 @@ export default function App() {
       ? "Aircraft:"
       : tab === "helicopter"
       ? "Helicopters:"
-      : tab === "ground"
-      ? "Tanks:"
       : "All Vehicles:";
 
   return (
@@ -411,7 +396,6 @@ export default function App() {
                   ["all", `All Vehicles (${categoryCounts.all})`],
                   ["aircraft", `Aircraft (${categoryCounts.aircraft})`],
                   ["helicopter", `Helicopters (${categoryCounts.helicopter})`],
-                  ["ground", `Tanks (${categoryCounts.ground})`],
                   ["protection", "Backups & Logs"],
                 ] as [ActiveTab, string][]
               ).map(([id, label]) => (
@@ -885,7 +869,7 @@ export default function App() {
                 Apply localization mod to War Thunder?
               </h3>
               <p className="text-[12px] text-[#8e95a3] mt-0.5">
-                War Thunder v{workspace.installation.detected_version} • Aircraft, Helicopters & Tanks
+                War Thunder v{workspace.installation.detected_version} • Aircraft & Helicopters
               </p>
             </div>
 
