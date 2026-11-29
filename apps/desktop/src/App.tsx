@@ -9,7 +9,6 @@ import {
   RotateCcw,
   Search,
   Upload,
-  X,
 } from "lucide-react";
 import { api } from "./api";
 import { AircraftThumb } from "./components/AircraftThumb";
@@ -23,12 +22,12 @@ import type {
   WorkspacePayload,
 } from "./types";
 
-const APP_VERSION = "0.1.6";
+const APP_VERSION = "0.1.7";
 const GITHUB_REPO_URL = "https://github.com/samuelffer/wtide-mod";
 const UPDATE_MANIFEST_URL =
   "https://raw.githubusercontent.com/samuelffer/wtide-mod/antigravity/build/version.json";
 
-type ActiveTab = "all" | "aircraft" | "helicopter" | "protection";
+type ActiveTab = "all" | "aircraft" | "helicopter";
 
 interface UpdateInfo {
   version: string;
@@ -73,9 +72,6 @@ function getPresetForCategory(
   if (category === "helicopter") {
     return profile.helicopter_preset ?? profile.global_aircraft_preset;
   }
-  if (category === "ground") {
-    return profile.ground_preset ?? profile.global_aircraft_preset;
-  }
   return profile.global_aircraft_preset;
 }
 
@@ -99,7 +95,7 @@ export default function App() {
   const [onlyModified, setOnlyModified] = useState(false);
 
   const [showActivateConfirm, setShowActivateConfirm] = useState(false);
-  const [editing, setEditing] = useState<AircraftEntry | null>(null);
+  const [selectedUnitId, setSelectedUnitId] = useState<string | null>(null);
   const [simpleMode, setSimpleMode] = useState(true);
   const [draftUnified, setDraftUnified] = useState("");
   const [draftShop, setDraftShop] = useState("");
@@ -197,13 +193,11 @@ export default function App() {
       updated = {
         ...prev,
         global_aircraft_preset: preset,
-        // Preserve explicit overrides for helicopters if they weren't set yet
         helicopter_preset: prev.helicopter_preset ?? prev.global_aircraft_preset,
       };
     } else if (tab === "helicopter") {
       updated = { ...prev, helicopter_preset: preset };
     } else {
-      // "all" or "protection": apply across both vehicle categories at once
       updated = {
         ...prev,
         global_aircraft_preset: preset,
@@ -215,33 +209,15 @@ export default function App() {
     await api.saveProfile(updated);
   }
 
-  function openEditor(entry: AircraftEntry) {
-    if (!workspace) return;
-    const ovr = workspace.profile.manual_overrides[entry.unit_id];
-    setEditing(entry);
-    const unified = ovr?.short_0 ?? entry.clean_name_0;
-    const isUnified =
-      !ovr ||
-      (ovr.shop === ovr.short_0 &&
-        ovr.short_0 === ovr.medium_1 &&
-        ovr.medium_1 === ovr.reduced_2);
-    setSimpleMode(isUnified);
-    setDraftUnified(unified);
-    setDraftShop(ovr?.shop ?? entry.clean_name_shop);
-    setDraft0(ovr?.short_0 ?? entry.clean_name_0);
-    setDraft1(ovr?.medium_1 ?? entry.clean_name_1);
-    setDraft2(ovr?.reduced_2 ?? entry.clean_name_1);
-  }
-
-  async function saveEditor() {
-    if (!workspace || !editing) return;
+  async function saveInspector() {
+    if (!workspace || !selectedVehicle) return;
     const entry: UnitOverrideEntry = simpleMode
       ? {
           shop: draftUnified.trim() || null,
           short_0: draftUnified.trim() || null,
           medium_1: draftUnified.trim() || null,
           reduced_2: draftUnified.trim() || null,
-          last_seen_vanilla_0: editing.vanilla_0,
+          last_seen_vanilla_0: selectedVehicle.vanilla_0,
           orphaned_in_game: false,
         }
       : {
@@ -249,7 +225,7 @@ export default function App() {
           short_0: draft0.trim() || null,
           medium_1: draft1.trim() || null,
           reduced_2: draft2.trim() || null,
-          last_seen_vanilla_0: editing.vanilla_0,
+          last_seen_vanilla_0: selectedVehicle.vanilla_0,
           orphaned_in_game: false,
         };
 
@@ -257,13 +233,15 @@ export default function App() {
       ...workspace.profile,
       manual_overrides: {
         ...workspace.profile.manual_overrides,
-        [editing.unit_id]: entry,
+        [selectedVehicle.unit_id]: entry,
       },
     };
     setWorkspace({ ...workspace, profile: nextProfile });
     await api.saveProfile(nextProfile);
-    setEditing(null);
-    notify("ok", `Saved custom name for ${editing.clean_name_0}. Click "Apply Mod" when ready.`);
+    notify(
+      "ok",
+      `Saved override for ${selectedVehicle.clean_name_0}. Click "Apply Mod" to sync.`
+    );
   }
 
   async function clearOverride(unitId: string) {
@@ -273,7 +251,7 @@ export default function App() {
     const nextProfile = { ...workspace.profile, manual_overrides: copy };
     setWorkspace({ ...workspace, profile: nextProfile });
     await api.saveProfile(nextProfile);
-    setEditing(null);
+    notify("ok", `Reset ${unitId} to preset default.`);
   }
 
   async function confirmAndApplyMod() {
@@ -346,23 +324,26 @@ export default function App() {
       if (tab === "aircraft" && a.category !== "aircraft") return false;
       if (tab === "helicopter" && a.category !== "helicopter") return false;
       if (nation !== "all" && a.nation !== nation) return false;
-      const hasOvr = Boolean(workspace.profile.manual_overrides[a.unit_id]);
-      if (onlyModified && !hasOvr) return false;
+      if (onlyModified) {
+        const ovr = workspace.profile.manual_overrides[a.unit_id];
+        const preview = computePreviewName(a, workspace.profile, ovr);
+        if (!ovr && preview === a.clean_name_1) return false;
+      }
       if (!q) return true;
       return (
-        a.unit_id.toLowerCase().includes(q) ||
         a.clean_name_0.toLowerCase().includes(q) ||
         a.clean_name_1.toLowerCase().includes(q) ||
-        a.clean_name_shop.toLowerCase().includes(q)
+        a.unit_id.toLowerCase().includes(q)
       );
     });
   }, [workspace, tab, search, nation, onlyModified]);
 
-  const modifiedCount = workspace
-    ? Object.keys(workspace.profile.manual_overrides).length
-    : 0;
+  const modifiedCount = useMemo(() => {
+    if (!workspace) return 0;
+    return Object.keys(workspace.profile.manual_overrides).length;
+  }, [workspace]);
 
-  const currentScopePreset: "full_designation" | "vanilla" = useMemo(() => {
+  const currentScopePreset = useMemo<"full_designation" | "vanilla">(() => {
     if (!workspace) return "full_designation";
     const p = workspace.profile;
     if (tab === "helicopter") {
@@ -380,32 +361,61 @@ export default function App() {
       ? "Helicopters:"
       : "All Vehicles:";
 
+  const selectedVehicle = useMemo(() => {
+    if (!workspace) return null;
+    if (selectedUnitId) {
+      const found = workspace.aircraft.find((v) => v.unit_id === selectedUnitId);
+      if (found) return found;
+    }
+    return filteredVehicles[0] ?? workspace.aircraft[0] ?? null;
+  }, [workspace, selectedUnitId, filteredVehicles]);
+
+  useEffect(() => {
+    if (!workspace || !selectedVehicle) return;
+    const ovr = workspace.profile.manual_overrides[selectedVehicle.unit_id];
+    const unified = ovr?.short_0 ?? selectedVehicle.clean_name_0;
+    const isUnified =
+      !ovr ||
+      (ovr.shop === ovr.short_0 &&
+        ovr.short_0 === ovr.medium_1 &&
+        ovr.medium_1 === ovr.reduced_2);
+    setSimpleMode(isUnified);
+    setDraftUnified(unified);
+    setDraftShop(ovr?.shop ?? selectedVehicle.clean_name_shop);
+    setDraft0(ovr?.short_0 ?? selectedVehicle.clean_name_0);
+    setDraft1(ovr?.medium_1 ?? selectedVehicle.clean_name_1);
+    setDraft2(ovr?.reduced_2 ?? selectedVehicle.clean_name_1);
+  }, [workspace, selectedVehicle?.unit_id]);
+
+  const selectedHasOverride = Boolean(
+    workspace && selectedVehicle && workspace.profile.manual_overrides[selectedVehicle.unit_id]
+  );
+
   return (
-    <div className="h-screen overflow-hidden flex flex-col bg-[#101114] text-[#e6e8ec] select-none">
-      {/* Top Header: Plain "WTIDE Mod" + Category Navigation + Borderless "Powered by GitHub" */}
-      <header className="h-11 px-4 bg-[#16181d] border-b border-[#23262e] flex items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-5">
-          <span className="text-[14px] font-bold tracking-tight text-white">
+    <div className="h-screen overflow-hidden flex flex-col bg-[#141414] text-[#e5e5e5] select-none">
+      {/* Top Bar: Flat Utilitarian Title + Tabs + GitHub */}
+      <header className="h-9 px-3 bg-[#1c1c1c] border-b border-[#2a2a2a] flex items-center justify-between gap-4 shrink-0">
+        <div className="flex items-center gap-4 h-full">
+          <span className="text-[13px] font-bold tracking-tight text-white">
             WTIDE Mod
           </span>
 
           {workspace && (
-            <nav className="flex items-center gap-1">
+            <nav className="flex items-stretch h-full border-l border-[#2a2a2a]">
               {(
                 [
                   ["all", `All Vehicles (${categoryCounts.all})`],
                   ["aircraft", `Aircraft (${categoryCounts.aircraft})`],
                   ["helicopter", `Helicopters (${categoryCounts.helicopter})`],
-                  ["protection", "Backups & Logs"],
                 ] as [ActiveTab, string][]
               ).map(([id, label]) => (
                 <button
                   key={id}
                   onClick={() => setTab(id)}
-                  className={`px-2.5 py-1 rounded text-[12px] font-medium transition ${
+                  className={`px-3 h-full text-[12px] font-medium border-r border-[#2a2a2a] border-b-2 transition ${
                     tab === id
-                      ? "bg-[#252932] text-white"
-                      : "text-[#8e95a3] hover:text-white hover:bg-[#1d2027]"
+                      ? "bg-[#141414] text-white border-b-[#9e2424]"
+                      : "bg-[#1c1c1c] text-[#9a9a9a] border-b-transparent hover:text-white hover:bg-[#222222]"
                   }`}
                 >
                   {label}
@@ -419,20 +429,16 @@ export default function App() {
           {pendingUpdate && (
             <button
               onClick={() => setShowUpdatePrompt(true)}
-              className="text-[#60a5fa] hover:text-[#93c5fd] text-[12px] font-medium flex items-center gap-1.5 transition"
+              className="text-[#d4d4d4] hover:text-white text-[11px] font-medium flex items-center gap-1.5 border border-[#3a3a3a] bg-[#242424] px-2 py-0.5 transition"
               title="Click to update WTIDE Mod"
             >
-              <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current">
-                <path d="M8 1.5a.75.75 0 0 1 .75.75v6.69l2.22-2.22a.75.75 0 1 1 1.06 1.06l-3.5 3.5a.75.75 0 0 1-1.06 0l-3.5-3.5a.75.75 0 1 1 1.06-1.06l2.22 2.22V2.25A.75.75 0 0 1 8 1.5ZM2.75 13a.75.75 0 0 0 0 1.5h10.5a.75.75 0 0 0 0-1.5H2.75Z" />
-              </svg>
               Update v{pendingUpdate.version}
             </button>
           )}
 
-          {/* Clean Borderless Powered by GitHub */}
           <button
             onClick={() => void api.openExternalUrl(GITHUB_REPO_URL)}
-            className="text-[#8e95a3] hover:text-white text-[12px] flex items-center gap-1.5 transition cursor-pointer"
+            className="text-[#9a9a9a] hover:text-white text-[11px] flex items-center gap-1.5 transition cursor-pointer"
             title="github.com/samuelffer/wtide-mod"
           >
             <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current">
@@ -443,69 +449,65 @@ export default function App() {
         </div>
       </header>
 
-      {/* Sub-Toolbar: Filters + Mode Switcher + Apply */}
+      {/* Toolbar: Flat Filter Strip + Mode Selector + Apply */}
       {workspace && (
-        <div className="px-4 py-2 bg-[#13151a] border-b border-[#23262e] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex flex-wrap items-center gap-2">
-            {tab !== "protection" && (
-              <>
-                <div className="relative w-64">
-                  <Search className="w-3.5 h-3.5 text-[#6b7280] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search vehicle or ID..."
-                    className="w-full pl-8 pr-3 py-1 rounded bg-[#0d0e11] border border-[#252830] text-[12px] text-white placeholder-[#6b7280] focus:outline-none focus:border-[#b62a2a]"
-                  />
-                </div>
+        <div className="px-3 py-1.5 bg-[#181818] border-b border-[#2a2a2a] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="relative w-60">
+              <Search className="w-3.5 h-3.5 text-[#737373] absolute left-2 top-1/2 -translate-y-1/2" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Filter vehicle or unit_id..."
+                className="w-full pl-7 pr-2 py-1 bg-[#111111] border border-[#2c2c2c] text-[12px] text-[#e5e5e5] placeholder-[#6b6b6b] focus:outline-none focus:border-[#9e2424]"
+              />
+            </div>
 
-                <select
-                  value={nation}
-                  onChange={(e) => setNation(e.target.value)}
-                  className="px-2.5 py-1 rounded bg-[#0d0e11] border border-[#252830] text-[12px] text-[#e5e7eb] focus:outline-none focus:border-[#b62a2a]"
-                >
-                  {NATIONS.map((n) => (
-                    <option key={n.id} value={n.id} className="bg-[#16181d]">
-                      {n.label}
-                    </option>
-                  ))}
-                </select>
+            <select
+              value={nation}
+              onChange={(e) => setNation(e.target.value)}
+              className="px-2 py-1 bg-[#111111] border border-[#2c2c2c] text-[12px] text-[#d4d4d4] focus:outline-none focus:border-[#9e2424]"
+            >
+              {NATIONS.map((n) => (
+                <option key={n.id} value={n.id} className="bg-[#181818]">
+                  {n.label}
+                </option>
+              ))}
+            </select>
 
-                <button
-                  onClick={() => setOnlyModified((v) => !v)}
-                  className={`px-2.5 py-1 rounded border text-[12px] font-medium transition ${
-                    onlyModified
-                      ? "bg-[#b62a2a]/20 border-[#b62a2a]/60 text-[#fca5a5]"
-                      : "bg-[#0d0e11] border-[#252830] text-[#9ca3af] hover:text-white"
-                  }`}
-                >
-                  Customized ({modifiedCount})
-                </button>
-              </>
-            )}
+            <button
+              onClick={() => setOnlyModified((v) => !v)}
+              className={`px-2.5 py-1 border text-[12px] font-medium transition ${
+                onlyModified
+                  ? "bg-[#262626] border-[#9e2424] text-white"
+                  : "bg-[#111111] border-[#2c2c2c] text-[#9a9a9a] hover:text-white"
+              }`}
+            >
+              Customized ({modifiedCount})
+            </button>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <span className="text-[11px] text-[#8e95a3] hidden sm:inline">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-[#8a8a8a] hidden sm:inline">
               {scopeLabel}
             </span>
-            <div className="inline-flex rounded bg-[#0d0e11] border border-[#252830] p-0.5">
+            <div className="inline-flex bg-[#111111] border border-[#2c2c2c]">
               <button
                 onClick={() => void handleModeChange("full_designation")}
-                className={`px-2.5 py-1 rounded-[3px] text-[12px] font-medium transition ${
+                className={`px-2.5 py-1 text-[12px] font-medium border-r border-[#2c2c2c] transition ${
                   currentScopePreset === "full_designation"
-                    ? "bg-[#b62a2a] text-white"
-                    : "text-[#8e95a3] hover:text-white"
+                    ? "bg-[#9e2424] text-white"
+                    : "text-[#9a9a9a] hover:text-white"
                 }`}
               >
                 Full Detailed Names
               </button>
               <button
                 onClick={() => void handleModeChange("vanilla")}
-                className={`px-2.5 py-1 rounded-[3px] text-[12px] font-medium transition ${
+                className={`px-2.5 py-1 text-[12px] font-medium transition ${
                   currentScopePreset === "vanilla"
-                    ? "bg-[#262a34] text-white"
-                    : "text-[#8e95a3] hover:text-white"
+                    ? "bg-[#2c2c2c] text-white"
+                    : "text-[#9a9a9a] hover:text-white"
                 }`}
               >
                 Gaijin Default
@@ -516,7 +518,7 @@ export default function App() {
               <button
                 onClick={() => void handleRestore()}
                 disabled={busy || workspace.game_running}
-                className="px-2.5 py-1 rounded border border-[#2b2f3a] bg-[#1b1e25] hover:bg-[#242832] text-[12px] font-medium text-[#d1d5db] flex items-center gap-1.5 transition disabled:opacity-40"
+                className="px-2.5 py-1 border border-[#333333] bg-[#202020] hover:bg-[#2a2a2a] text-[12px] font-medium text-[#d4d4d4] flex items-center gap-1.5 transition disabled:opacity-40"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 Restore Default
@@ -526,7 +528,7 @@ export default function App() {
             <button
               onClick={() => setShowActivateConfirm(true)}
               disabled={busy || workspace.game_running}
-              className="px-3.5 py-1 rounded bg-[#b62a2a] hover:bg-[#ca3535] text-[12px] font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-40"
+              className="px-3 py-1 bg-[#9e2424] hover:bg-[#b52a2a] border border-[#9e2424] text-[12px] font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-40"
             >
               {busy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
               {workspace.mod_active ? "Update Mod" : "Apply Mod"}
@@ -537,214 +539,332 @@ export default function App() {
 
       {/* Feedback Banner */}
       {banner && (
-        <div className="px-4 pt-2 shrink-0">
-          <div
-            className={`px-3 py-1.5 rounded border text-[12px] font-medium flex items-center gap-2 ${
-              banner.kind === "ok"
-                ? "bg-[#12261e] border-[#1f4d3a] text-[#34d399]"
-                : "bg-[#2a1517] border-[#5c2327] text-[#fca5a5]"
-            }`}
-          >
-            {banner.kind === "ok" ? (
-              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            ) : (
-              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            )}
-            <span>{banner.text}</span>
-          </div>
+        <div
+          className={`px-3 py-1.5 border-b text-[12px] font-medium flex items-center gap-2 shrink-0 ${
+            banner.kind === "ok"
+              ? "bg-[#1a1f1c] border-[#2d3b32] text-[#d4d4d4]"
+              : "bg-[#261919] border-[#4d2626] text-[#f0b4b4]"
+          }`}
+        >
+          {banner.kind === "ok" ? (
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#a3a3a3] shrink-0" />
+          ) : (
+            <AlertCircle className="w-3.5 h-3.5 text-[#e57373] shrink-0" />
+          )}
+          <span>{banner.text}</span>
         </div>
       )}
 
-      {/* Main Content */}
-      <main className="flex-1 min-h-0 flex flex-col">
+      {/* Main Split-Pane Workspace */}
+      <main className="flex-1 min-h-0 flex">
         {loadingBoot ? (
-          <div className="flex-1 flex items-center justify-center text-[13px] text-[#8e95a3]">
+          <div className="flex-1 flex items-center justify-center text-[13px] text-[#8a8a8a]">
             Loading War Thunder vehicle catalog...
           </div>
         ) : !workspace ? (
           <div className="flex-1 flex items-center justify-center p-6">
-            <div className="max-w-md w-full bg-[#16181d] border border-[#23262e] rounded-md p-6 text-center">
-              <h2 className="text-[15px] font-semibold text-white mb-2">
+            <div className="max-w-md w-full bg-[#1a1a1a] border border-[#2c2c2c] p-6 text-center">
+              <h2 className="text-[14px] font-semibold text-white mb-2">
                 Select War Thunder Folder
               </h2>
-              <p className="text-[12px] text-[#9ca3af] leading-relaxed mb-5">
+              <p className="text-[12px] text-[#a3a3a3] leading-relaxed mb-5">
                 Choose your main War Thunder directory containing{" "}
                 <span className="text-white font-medium">lang.vromfs.bin</span>. WTIDE Mod reads it in read-only mode without modifying original game files.
               </p>
               <button
                 onClick={() => void handleSelectFolder()}
-                className="px-4 py-2 rounded bg-[#b62a2a] hover:bg-[#ca3535] text-white text-[12px] font-semibold transition"
+                className="px-4 py-1.5 bg-[#9e2424] hover:bg-[#b52a2a] text-white text-[12px] font-semibold transition"
               >
                 Choose Game Folder
               </button>
             </div>
           </div>
-        ) : tab !== "protection" ? (
-          <div className="flex-1 min-h-0 flex flex-col">
-            <div className="grid grid-cols-[116px_minmax(240px,1.5fr)_minmax(180px,1fr)_minmax(220px,1.3fr)_70px] items-center gap-3 px-4 h-8 bg-[#14161b] border-b border-[#23262e] text-[11px] font-semibold uppercase tracking-wider text-[#8e95a3] shrink-0">
-              <div>Preview</div>
-              <div>Vehicle</div>
-              <div>Gaijin Default (Battle)</div>
-              <div>With WTIDE Mod</div>
-              <div className="text-right">Edit</div>
-            </div>
+        ) : (
+          <div className="flex-1 min-h-0 flex">
+            {/* Left Pane: Dense Spreadsheet Table */}
+            <section className="flex-1 min-w-0 min-h-0 flex flex-col border-r border-[#2a2a2a]">
+              <div className="grid grid-cols-[104px_48px_175px_minmax(190px,1.25fr)_minmax(140px,0.9fr)_minmax(190px,1.25fr)] items-center h-7 bg-[#1a1a1a] border-b border-[#2a2a2a] divide-x divide-[#242424] text-[11px] font-semibold uppercase tracking-wide text-[#9a9a9a] shrink-0">
+                <div className="px-2">Preview</div>
+                <div className="px-2 text-center">Type</div>
+                <div className="px-2">Unit ID</div>
+                <div className="px-2">Full Name (_0)</div>
+                <div className="px-2">Gaijin Default (_1)</div>
+                <div className="px-2">Active Output</div>
+              </div>
 
-            <div className="flex-1 overflow-y-auto divide-y divide-[#1c1f26]">
-              {filteredVehicles.slice(0, 300).map((a) => {
-                const ovr = workspace.profile.manual_overrides[a.unit_id];
-                const modName = computePreviewName(a, workspace.profile, ovr);
-                const changed = modName !== a.clean_name_1;
-                const catTag = CATEGORY_SHORT[a.category] ?? "UNIT";
+              <div className="flex-1 overflow-y-auto divide-y divide-[#222222]">
+                {filteredVehicles.slice(0, 300).map((a) => {
+                  const ovr = workspace.profile.manual_overrides[a.unit_id];
+                  const modName = computePreviewName(a, workspace.profile, ovr);
+                  const isSelected = selectedVehicle?.unit_id === a.unit_id;
+                  const catTag = CATEGORY_SHORT[a.category] ?? "UNIT";
 
-                return (
-                  <div
-                    key={a.unit_id}
-                    onClick={() => openEditor(a)}
-                    className="grid grid-cols-[116px_minmax(240px,1.5fr)_minmax(180px,1fr)_minmax(220px,1.3fr)_70px] items-center gap-3 px-4 py-2 hover:bg-[#171a20] cursor-pointer transition"
-                  >
-                    <div className="flex items-center justify-center">
-                      <AircraftThumb
-                        unitId={a.unit_id}
-                        imageSlug={a.image_slug}
-                        name={a.clean_name_0}
-                      />
-                    </div>
-
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <NationFlag nation={a.nation} className="w-5 h-3.5" />
-                        <span className="text-[13px] font-medium text-white truncate">
-                          {a.clean_name_0}
-                        </span>
-                        <span className="px-1 py-0.5 rounded bg-[#22252e] text-[9px] font-semibold text-[#9ca3af] shrink-0">
-                          {catTag}
-                        </span>
+                  return (
+                    <div
+                      key={a.unit_id}
+                      onClick={() => setSelectedUnitId(a.unit_id)}
+                      className={`grid grid-cols-[104px_48px_175px_minmax(190px,1.25fr)_minmax(140px,0.9fr)_minmax(190px,1.25fr)] items-center divide-x divide-[#222222] cursor-pointer text-[12px] ${
+                        isSelected
+                          ? "bg-[#262626] text-white"
+                          : "odd:bg-[#141414] even:bg-[#171717] hover:bg-[#1f1f1f]"
+                      }`}
+                    >
+                      <div className="px-1.5 py-1 flex items-center justify-center">
+                        <AircraftThumb
+                          unitId={a.unit_id}
+                          imageSlug={a.image_slug}
+                          name={a.clean_name_0}
+                        />
                       </div>
-                      <div className="text-[11px] text-[#6b7280] truncate mt-0.5 pl-7">
+
+                      <div className="px-1.5 py-1 text-center font-mono text-[10px] text-[#8a8a8a]">
+                        {catTag}
+                      </div>
+
+                      <div className="px-2 py-1 font-mono text-[11px] text-[#9a9a9a] truncate">
                         {a.unit_id}
                       </div>
-                    </div>
 
-                    <div className="text-[13px] text-[#9ca3af] truncate">
-                      {a.clean_name_1}
-                    </div>
-
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`text-[13px] truncate ${
-                          changed
-                            ? "text-[#34d399] font-medium"
-                            : "text-[#d1d5db]"
-                        }`}
-                      >
-                        {modName}
-                      </span>
-                      {ovr && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[#b62a2a]/25 text-[#fca5a5] shrink-0">
-                          Custom
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="text-right">
-                      <span className="text-[12px] text-[#e57373] hover:underline">
-                        Edit
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-          /* Compact Utility Backups & Logs View */
-          <div className="flex-1 overflow-y-auto p-5">
-            <div className="max-w-5xl mx-auto space-y-4">
-              <div className="grid md:grid-cols-3 gap-3">
-                <div className="bg-[#16181d] border border-[#23262e] rounded-md p-4">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8e95a3]">
-                    Game Archive Integrity
-                  </div>
-                  <div className="text-[13px] font-semibold text-white mt-1">
-                    lang.vromfs.bin (Read-Only)
-                  </div>
-                  <p className="text-[12px] text-[#9ca3af] mt-1.5 leading-relaxed">
-                    Steam and Gaijin Launcher executables and core packs remain unmodified. Game updates install normally.
-                  </p>
-                  <div className="mt-2.5 text-[11px] font-medium text-[#34d399]">
-                    Status: Verified Original
-                  </div>
-                </div>
-
-                <div className="bg-[#16181d] border border-[#23262e] rounded-md p-4">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8e95a3]">
-                    Localization Override
-                  </div>
-                  <div className="text-[13px] font-semibold text-white mt-1">
-                    Separate Custom Layer
-                  </div>
-                  <p className="text-[12px] text-[#9ca3af] mt-1.5 leading-relaxed">
-                    Custom vehicle names are stored in an isolated file. After a patch, WTIDE refreshes the base files and reapplies your edits.
-                  </p>
-                  <div className="mt-2.5 text-[11px] text-[#d1d5db]">
-                    State: {workspace.mod_active ? "Active in War Thunder" : "Original Game"}
-                  </div>
-                </div>
-
-                <div className="bg-[#16181d] border border-[#23262e] rounded-md p-4">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8e95a3]">
-                    Local Snapshots
-                  </div>
-                  <div className="text-[13px] font-semibold text-white mt-1">
-                    {workspace.backup_count} safety backups saved
-                  </div>
-                  <p className="text-[12px] text-[#9ca3af] mt-1.5 leading-relaxed">
-                    Profiles and restore points are stored externally:
-                  </p>
-                  <div className="mt-2 text-[11px] text-[#9ca3af] truncate">
-                    {workspace.vault_path}
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-[#16181d] border border-[#23262e] rounded-md overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#14161b] border-b border-[#23262e] text-[12px] font-semibold text-white">
-                  Recent Updates
-                </div>
-                <div className="divide-y divide-[#1c1f26] text-[12px]">
-                  {workspace.recent_logs.map((log, i) => (
-                    <div key={i} className="px-4 py-2.5 flex items-center justify-between">
-                      <div>
-                        <span className="font-medium text-white">
-                          {log.from_version
-                            ? `Updated from v${log.from_version} to v${log.to_version}`
-                            : `Applied to War Thunder v${log.to_version}`}
-                        </span>
-                        <span className="text-[#9ca3af] ml-2">
-                          • {log.applied_override_keys} custom labels active
-                        </span>
+                      <div className="px-2 py-1 flex items-center gap-1.5 min-w-0">
+                        <NationFlag nation={a.nation} className="w-4 h-3" />
+                        <span className="truncate text-[#e5e5e5]">{a.clean_name_0}</span>
                       </div>
-                      <span className="text-[#34d399] font-medium">Completed</span>
+
+                      <div className="px-2 py-1 text-[#8a8a8a] truncate">
+                        {a.clean_name_1}
+                      </div>
+
+                      <div className="px-2 py-1 flex items-center justify-between gap-1 min-w-0">
+                        <span
+                          className={`truncate ${
+                            ovr ? "text-white font-semibold" : "text-[#d4d4d4]"
+                          }`}
+                        >
+                          {modName}
+                        </span>
+                        {ovr && (
+                          <span className="text-[10px] font-mono text-[#a3a3a3] shrink-0">
+                            [OVR]
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  ))}
-                  {workspace.recent_logs.length === 0 && (
-                    <div className="p-5 text-center text-[#9ca3af]">
-                      No mod activations yet. Click &ldquo;Apply Mod&rdquo; when ready.
-                    </div>
+                  );
+                })}
+                {filteredVehicles.length === 0 && (
+                  <div className="p-6 text-center text-[12px] text-[#737373]">
+                    No vehicles match the current filter.
+                  </div>
+                )}
+              </div>
+            </section>
+
+            {/* Right Pane: Fixed Unit Inspector + System & Snapshots */}
+            <aside className="w-[320px] shrink-0 min-h-0 flex flex-col bg-[#181818]">
+              {/* Top Section: Selected Unit Inspector */}
+              <div className="p-3 border-b border-[#2a2a2a] space-y-3 shrink-0">
+                <div className="flex items-center justify-between border-b border-[#262626] pb-1.5">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[#9a9a9a]">
+                    Unit Inspector
+                  </span>
+                  {selectedVehicle && (
+                    <span className="text-[10px] font-mono text-[#737373]">
+                      {CATEGORY_SHORT[selectedVehicle.category] ?? "UNIT"}
+                    </span>
                   )}
                 </div>
+
+                {selectedVehicle ? (
+                  <>
+                    <div className="flex items-center gap-2.5 bg-[#141414] border border-[#262626] p-2">
+                      <AircraftThumb
+                        unitId={selectedVehicle.unit_id}
+                        imageSlug={selectedVehicle.image_slug}
+                        name={selectedVehicle.clean_name_0}
+                      />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <NationFlag
+                            nation={selectedVehicle.nation}
+                            className="w-4 h-3"
+                          />
+                          <div className="text-[12px] font-semibold text-white truncate">
+                            {selectedVehicle.clean_name_0}
+                          </div>
+                        </div>
+                        <div className="text-[11px] font-mono text-[#737373] truncate mt-0.5">
+                          {selectedVehicle.unit_id}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 bg-[#111111] border border-[#2a2a2a] text-[11px]">
+                      <button
+                        onClick={() => setSimpleMode(true)}
+                        className={`py-1 font-medium border-r border-[#2a2a2a] transition ${
+                          simpleMode
+                            ? "bg-[#262626] text-white"
+                            : "text-[#8a8a8a] hover:text-white"
+                        }`}
+                      >
+                        Simple (1 Name)
+                      </button>
+                      <button
+                        onClick={() => setSimpleMode(false)}
+                        className={`py-1 font-medium transition ${
+                          !simpleMode
+                            ? "bg-[#262626] text-white"
+                            : "text-[#8a8a8a] hover:text-white"
+                        }`}
+                      >
+                        Per-Distance
+                      </button>
+                    </div>
+
+                    {simpleMode ? (
+                      <div>
+                        <label className="block text-[11px] text-[#9a9a9a] mb-1">
+                          Display Name (Hangar &amp; Battle)
+                        </label>
+                        <input
+                          value={draftUnified}
+                          onChange={(e) => setDraftUnified(e.target.value)}
+                          className="w-full px-2 py-1 bg-[#111111] border border-[#2c2c2c] text-[12px] text-white focus:outline-none focus:border-[#9e2424]"
+                        />
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {[
+                          ["Hangar / Tech Tree (_shop)", draftShop, setDraftShop],
+                          ["Close Range (_0)", draft0, setDraft0],
+                          ["Medium Range / HUD (_1)", draft1, setDraft1],
+                          ["Short Marker (_2)", draft2, setDraft2],
+                        ].map(([label, val, setter]) => (
+                          <div key={label as string}>
+                            <label className="block text-[10px] text-[#8a8a8a] mb-0.5">
+                              {label as string}
+                            </label>
+                            <input
+                              value={val as string}
+                              onChange={(e) =>
+                                (setter as (v: string) => void)(e.target.value)
+                              }
+                              className="w-full px-2 py-1 bg-[#111111] border border-[#2c2c2c] text-[12px] text-white focus:outline-none focus:border-[#9e2424]"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <button
+                        onClick={() => void clearOverride(selectedVehicle.unit_id)}
+                        disabled={!selectedHasOverride}
+                        className="px-2.5 py-1 border border-[#2e2e2e] bg-[#141414] hover:bg-[#222222] text-[11px] text-[#a3a3a3] hover:text-white disabled:opacity-35 transition"
+                      >
+                        Reset Unit
+                      </button>
+                      <button
+                        onClick={() => void saveInspector()}
+                        className="px-3 py-1 bg-[#9e2424] hover:bg-[#b52a2a] text-[12px] font-semibold text-white transition"
+                      >
+                        Save Override
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-[12px] text-[#737373] py-4 text-center">
+                    Select a vehicle row to inspect or override.
+                  </div>
+                )}
               </div>
-            </div>
+
+              {/* Bottom Section: System & Snapshots Property Table + Sync Logs */}
+              <div className="flex-1 min-h-0 flex flex-col p-3 space-y-3 overflow-y-auto">
+                <div>
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#9a9a9a] border-b border-[#262626] pb-1 mb-2">
+                    System &amp; Snapshots
+                  </div>
+                  <table className="w-full text-[11px] border border-[#262626] bg-[#141414]">
+                    <tbody className="divide-y divide-[#222222]">
+                      <tr>
+                        <td className="px-2 py-1 text-[#8a8a8a] w-24 border-r border-[#222222]">
+                          Archive
+                        </td>
+                        <td className="px-2 py-1 text-[#d4d4d4]">
+                          lang.vromfs.bin (Read-Only)
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="px-2 py-1 text-[#8a8a8a] border-r border-[#222222]">
+                          Layer
+                        </td>
+                        <td className="px-2 py-1 text-[#d4d4d4]">
+                          {workspace.mod_active ? "Active Override" : "Vanilla Base"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="px-2 py-1 text-[#8a8a8a] border-r border-[#222222]">
+                          Snapshots
+                        </td>
+                        <td className="px-2 py-1 font-mono text-[#d4d4d4]">
+                          {workspace.backup_count} saved
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="px-2 py-1 text-[#8a8a8a] border-r border-[#222222]">
+                          Vault
+                        </td>
+                        <td
+                          className="px-2 py-1 font-mono text-[#9a9a9a] truncate max-w-[180px]"
+                          title={workspace.vault_path}
+                        >
+                          {workspace.vault_path}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="flex-1 min-h-0 flex flex-col">
+                  <div className="text-[11px] font-semibold uppercase tracking-wide text-[#9a9a9a] border-b border-[#262626] pb-1 mb-2">
+                    Sync History
+                  </div>
+                  <div className="border border-[#262626] bg-[#141414] divide-y divide-[#222222] text-[11px]">
+                    {workspace.recent_logs.map((log, i) => (
+                      <div
+                        key={i}
+                        className="px-2 py-1.5 flex items-center justify-between gap-2"
+                      >
+                        <span className="text-[#d4d4d4] truncate">
+                          {log.from_version
+                            ? `v${log.from_version} -> v${log.to_version}`
+                            : `Applied v${log.to_version}`}
+                        </span>
+                        <span className="font-mono text-[#8a8a8a] shrink-0">
+                          {log.applied_override_keys} keys
+                        </span>
+                      </div>
+                    ))}
+                    {workspace.recent_logs.length === 0 && (
+                      <div className="px-2 py-3 text-center text-[#737373]">
+                        No sync history yet.
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </aside>
           </div>
         )}
       </main>
 
-      {/* Blender-style Bottom Status Bar */}
-      <footer className="h-7 px-3 bg-[#0c0d10] border-t border-[#23262e] flex items-center justify-between text-[11px] text-[#8e95a3] shrink-0">
+      {/* Bottom Status Bar */}
+      <footer className="h-6 px-2.5 bg-[#101010] border-t border-[#2a2a2a] flex items-center justify-between text-[11px] text-[#8a8a8a] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <button
             onClick={() => void handleSelectFolder()}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#181a20] hover:bg-[#22252e] text-[#d1d5db] transition shrink-0"
+            className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#1a1a1a] hover:bg-[#242424] border border-[#2a2a2a] text-[#d4d4d4] transition shrink-0"
           >
             <FolderOpen className="w-3 h-3" />
             Select Game Folder
@@ -754,40 +874,32 @@ export default function App() {
             <>
               <button
                 onClick={() => void handleImport()}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#181a20] hover:bg-[#22252e] text-[#d1d5db] transition shrink-0"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#1a1a1a] hover:bg-[#242424] border border-[#2a2a2a] text-[#d4d4d4] transition shrink-0"
               >
                 <Upload className="w-3 h-3" />
                 Import JSON
               </button>
               <button
                 onClick={() => void handleExport()}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#181a20] hover:bg-[#22252e] text-[#d1d5db] transition shrink-0"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#1a1a1a] hover:bg-[#242424] border border-[#2a2a2a] text-[#d4d4d4] transition shrink-0"
               >
                 <Download className="w-3 h-3" />
                 Export JSON
               </button>
 
-              <span className="text-[#2a2e39]">|</span>
+              <span className="text-[#2e2e2e]">|</span>
 
               <span className="inline-flex items-center gap-1.5 shrink-0">
                 <span
-                  className={`w-1.5 h-1.5 rounded-full ${
+                  className={`w-1.5 h-1.5 ${
                     workspace.game_running
-                      ? "bg-[#f87171]"
+                      ? "bg-[#b52a2a]"
                       : workspace.mod_active
-                      ? "bg-[#34d399]"
-                      : "bg-[#6b7280]"
+                      ? "bg-[#d4d4d4]"
+                      : "bg-[#6b6b6b]"
                   }`}
                 />
-                <span
-                  className={
-                    workspace.game_running
-                      ? "text-[#f87171]"
-                      : workspace.mod_active
-                      ? "text-[#34d399]"
-                      : "text-[#d1d5db]"
-                  }
-                >
+                <span className="text-[#d4d4d4]">
                   {workspace.game_running
                     ? "Game Running (Locked)"
                     : workspace.mod_active
@@ -796,26 +908,29 @@ export default function App() {
                 </span>
               </span>
 
-              <span className="text-[#2a2e39] hidden lg:inline">|</span>
-              <span className="truncate hidden lg:inline">{wtRoot}</span>
+              <span className="text-[#2e2e2e] hidden lg:inline">|</span>
+              <span className="truncate hidden lg:inline font-mono text-[10px]">
+                {wtRoot}
+              </span>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {workspace && (
             <>
               <span className="hidden md:inline-flex items-center gap-1">
-                <Lock className="w-3 h-3 text-[#34d399]" />
+                <Lock className="w-3 h-3 text-[#8a8a8a]" />
                 Original Files Intact
               </span>
-              <span className="text-[#2a2e39] hidden md:inline">|</span>
+              <span className="text-[#2e2e2e] hidden md:inline">|</span>
               <span>
-                {Math.min(filteredVehicles.length, 300)} / {workspace.aircraft.length} Vehicles
+                {Math.min(filteredVehicles.length, 300)} / {workspace.aircraft.length}{" "}
+                Vehicles
               </span>
-              <span className="text-[#2a2e39]">|</span>
-              <span>War Thunder v{workspace.installation.detected_version ?? "?"}</span>
-              <span className="text-[#2a2e39]">|</span>
+              <span className="text-[#2e2e2e]">|</span>
+              <span>WT v{workspace.installation.detected_version ?? "?"}</span>
+              <span className="text-[#2e2e2e]">|</span>
             </>
           )}
           <span className="text-white font-semibold">WTIDE v{APP_VERSION}</span>
@@ -825,32 +940,32 @@ export default function App() {
       {/* GitHub Auto-Update Prompt Modal */}
       {showUpdatePrompt && pendingUpdate && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-[#16181d] border border-[#2a2e39] rounded-md w-full max-w-md p-5 shadow-2xl space-y-4">
+          <div className="bg-[#1a1a1a] border border-[#333333] w-full max-w-md p-5 space-y-4">
             <div>
               <h3 className="text-[14px] font-semibold text-white">
                 WTIDE Mod Update Available on GitHub
               </h3>
-              <p className="text-[12px] text-[#8e95a3] mt-0.5">
-                Current: v{APP_VERSION} → New: v{pendingUpdate.version}
+              <p className="text-[12px] text-[#9a9a9a] mt-0.5">
+                Current: v{APP_VERSION} -&gt; New: v{pendingUpdate.version}
               </p>
             </div>
 
-            <p className="text-[12px] text-[#d1d5db] leading-relaxed">
-              A new version of WTIDE Mod is available. Would you like to download and install it automatically now? Your saved profiles and backups will remain untouched.
+            <p className="text-[12px] text-[#d4d4d4] leading-relaxed">
+              A new version of WTIDE Mod is available. Download and install automatically now? Saved profiles and backups remain untouched.
             </p>
 
             <div className="flex justify-end gap-2 pt-1">
               <button
                 onClick={() => setShowUpdatePrompt(false)}
                 disabled={updatingApp}
-                className="px-3.5 py-1.5 rounded border border-[#2b2f3a] bg-[#1b1e25] hover:bg-[#242832] text-[12px] text-white transition disabled:opacity-40"
+                className="px-3.5 py-1.5 border border-[#333333] bg-[#222222] hover:bg-[#2a2a2a] text-[12px] text-white transition disabled:opacity-40"
               >
                 Later
               </button>
               <button
                 onClick={() => void handleRunSelfUpdate()}
                 disabled={updatingApp}
-                className="px-3.5 py-1.5 rounded bg-[#1d4ed8] hover:bg-[#2563eb] text-[12px] font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-60"
+                className="px-3.5 py-1.5 bg-[#9e2424] hover:bg-[#b52a2a] text-[12px] font-semibold text-white flex items-center gap-1.5 transition disabled:opacity-60"
               >
                 {updatingApp && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                 {updatingApp ? "Downloading & Installing..." : "Update Now"}
@@ -863,154 +978,41 @@ export default function App() {
       {/* Confirmation Modal */}
       {showActivateConfirm && workspace && (
         <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-[#16181d] border border-[#2a2e39] rounded-md w-full max-w-md p-5 shadow-2xl space-y-4">
+          <div className="bg-[#1a1a1a] border border-[#333333] w-full max-w-md p-5 space-y-4">
             <div>
               <h3 className="text-[14px] font-semibold text-white">
                 Apply localization mod to War Thunder?
               </h3>
-              <p className="text-[12px] text-[#8e95a3] mt-0.5">
-                War Thunder v{workspace.installation.detected_version} • Aircraft & Helicopters
+              <p className="text-[12px] text-[#9a9a9a] mt-0.5">
+                War Thunder v{workspace.installation.detected_version} • Aircraft &amp; Helicopters
               </p>
             </div>
 
-            <div className="bg-[#101114] border border-[#23262e] rounded p-3.5 space-y-2 text-[12px] text-[#d1d5db] leading-relaxed">
+            <div className="bg-[#141414] border border-[#2a2a2a] p-3 space-y-1.5 text-[12px] text-[#d4d4d4] leading-relaxed">
               <p>
-                <strong className="text-white">1. Automatic backup:</strong> a safety copy is saved outside the game folder before any change.
+                <strong className="text-white">1. Automatic backup:</strong> snapshot saved outside the game folder before writing.
               </p>
               <p>
-                <strong className="text-white">2. Original Steam files untouched:</strong> no executables or core game files are modified.
+                <strong className="text-white">2. Core files untouched:</strong> no executables or VROMFS archives are modified.
               </p>
               <p>
-                <strong className="text-white">3. Update-safe:</strong> your custom names live in a separate text file, so future game updates will never break your game.
+                <strong className="text-white">3. Update-safe:</strong> custom names live in a separate localization layer.
               </p>
             </div>
 
             <div className="flex justify-end gap-2 pt-1">
               <button
                 onClick={() => setShowActivateConfirm(false)}
-                className="px-3.5 py-1.5 rounded border border-[#2b2f3a] bg-[#1b1e25] hover:bg-[#242832] text-[12px] text-white transition"
+                className="px-3.5 py-1.5 border border-[#333333] bg-[#222222] hover:bg-[#2a2a2a] text-[12px] text-white transition"
               >
                 Cancel
               </button>
               <button
                 onClick={() => void confirmAndApplyMod()}
-                className="px-3.5 py-1.5 rounded bg-[#b62a2a] hover:bg-[#ca3535] text-[12px] font-semibold text-white transition"
+                className="px-3.5 py-1.5 bg-[#9e2424] hover:bg-[#b52a2a] text-[12px] font-semibold text-white transition"
               >
-                Confirm & Apply
+                Confirm &amp; Apply
               </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Individual Vehicle Editor Modal */}
-      {editing && (
-        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-          <div className="bg-[#16181d] border border-[#2a2e39] rounded-md w-full max-w-lg p-5 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <AircraftThumb
-                  unitId={editing.unit_id}
-                  imageSlug={editing.image_slug}
-                  name={editing.clean_name_0}
-                />
-                <div>
-                  <div className="flex items-center gap-2">
-                    <NationFlag nation={editing.nation} className="w-5 h-3.5" />
-                    <h3 className="text-[14px] font-semibold text-white">
-                      {editing.clean_name_0}
-                    </h3>
-                  </div>
-                  <p className="text-[11px] text-[#8e95a3] mt-0.5">
-                    Unit ID: {editing.unit_id}
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setEditing(null)}
-                className="p-1 rounded hover:bg-[#23262e] text-[#8e95a3]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex gap-1 bg-[#101114] border border-[#23262e] p-1 rounded text-[12px]">
-              <button
-                onClick={() => setSimpleMode(true)}
-                className={`flex-1 py-1 rounded-[3px] font-medium transition ${
-                  simpleMode ? "bg-[#252932] text-white" : "text-[#8e95a3]"
-                }`}
-              >
-                Simple Mode (1 Name)
-              </button>
-              <button
-                onClick={() => setSimpleMode(false)}
-                className={`flex-1 py-1 rounded-[3px] font-medium transition ${
-                  !simpleMode ? "bg-[#252932] text-white" : "text-[#8e95a3]"
-                }`}
-              >
-                Advanced by Distance
-              </button>
-            </div>
-
-            {simpleMode ? (
-              <div>
-                <label className="block text-[12px] text-[#8e95a3] mb-1.5">
-                  Display name in Hangar and Battle
-                </label>
-                <input
-                  value={draftUnified}
-                  onChange={(e) => setDraftUnified(e.target.value)}
-                  className="w-full px-3 py-1.5 rounded bg-[#0d0e11] border border-[#252830] text-[13px] text-white focus:outline-none focus:border-[#b62a2a]"
-                />
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {[
-                  ["Hangar / Tech Tree (_shop)", draftShop, setDraftShop],
-                  ["Close Range / Statcard (_0)", draft0, setDraft0],
-                  ["Medium Range / HUD (_1)", draft1, setDraft1],
-                  ["Short Marker (_2)", draft2, setDraft2],
-                ].map(([label, val, setter]) => (
-                  <div key={label as string}>
-                    <label className="block text-[11px] text-[#8e95a3] mb-1">
-                      {label as string}
-                    </label>
-                    <input
-                      value={val as string}
-                      onChange={(e) => (setter as (v: string) => void)(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded bg-[#0d0e11] border border-[#252830] text-[13px] text-white focus:outline-none focus:border-[#b62a2a]"
-                    />
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pt-2">
-              {workspace?.profile.manual_overrides[editing.unit_id] ? (
-                <button
-                  onClick={() => void clearOverride(editing.unit_id)}
-                  className="text-[12px] text-[#f87171] hover:underline"
-                >
-                  Reset to default
-                </button>
-              ) : (
-                <span />
-              )}
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setEditing(null)}
-                  className="px-3.5 py-1.5 rounded border border-[#2b2f3a] bg-[#1b1e25] hover:bg-[#242832] text-[12px] text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={() => void saveEditor()}
-                  className="px-3.5 py-1.5 rounded bg-[#b62a2a] hover:bg-[#ca3535] text-[12px] font-semibold text-white"
-                >
-                  Save
-                </button>
-              </div>
             </div>
           </div>
         </div>
