@@ -84,40 +84,29 @@ fn run_status(path: &std::path::Path) {
 
 fn run_inspect_vromfs(path: &std::path::Path) {
     let t0 = std::time::Instant::now();
-    let vromfs_path = path.join("lang.vromfs.bin");
-    match wtlm_core::vromfs::read_vromfs_readonly(&vromfs_path) {
-        Ok(contents) => {
-            let elapsed = t0.elapsed().as_millis();
+    let provider = wtlm_core::provider::LocalVromfsProvider {
+        wt_root: path.to_path_buf(),
+        metadata: Vec::new(),
+    };
+    match provider.fetch_vanilla() {
+        Ok(bundle) => {
+            let units_raw = bundle.files.get("units.csv").unwrap();
+            let csv = DagorCsv::parse(units_raw).unwrap();
+            let aircraft = wtlm_core::catalog::discover_units_from_csv(&csv, "<English>");
             println!(
-                "Leitura READ-ONLY de {:?} concluída em {} ms!",
-                vromfs_path, elapsed
+                "LocalVromfsProvider OK em {} ms! Versão: {} | Arquivos: {} | Aeronaves descobertas: {}",
+                t0.elapsed().as_millis(),
+                bundle.version,
+                bundle.files.len(),
+                aircraft.len()
             );
-            println!(
-                "Versão interna: {} | Arquivos extraídos em memória: {}",
-                contents.version.as_deref().unwrap_or("-"),
-                contents.files.len()
-            );
-            for key in ["lang/units.csv", "units.csv", "lang/localization.blk", "localization.blk"] {
-                if let Some(bytes) = contents.files.get(key) {
-                    println!("  - {} ({} bytes)", key, bytes.len());
-                    if key.ends_with("units.csv") {
-                        let raw = String::from_utf8_lossy(bytes);
-                        let trimmed = raw.strip_prefix('\u{FEFF}').unwrap_or(&raw);
-                        match DagorCsv::parse(trimmed) {
-                            Ok(csv) => println!(
-                                "    -> Parse OK! {} colunas, {} linhas (BOM presente no vromfs: {})",
-                                csv.headers.len(),
-                                csv.rows.len(),
-                                raw.starts_with('\u{FEFF}')
-                            ),
-                            Err(e) => println!("    -> Parse aviso: {}", e),
-                        }
-                    }
-                }
+            for a in aircraft.values().take(5) {
+                println!("  - {} | _0='{}' | nation={}", a.unit_id, a.vanilla_0, a.nation);
             }
         }
         Err(e) => {
-            eprintln!("[DIAGNÓSTICO vromfs] {}", e);
+            eprintln!("[ERRO LocalVromfsProvider] {}", e);
+            std::process::exit(1);
         }
     }
 }

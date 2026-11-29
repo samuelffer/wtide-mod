@@ -280,7 +280,10 @@ export default function App() {
           </div>
           <div className="min-w-0">
             <h1 className="text-base font-semibold tracking-tight">
-              War Thunder Localization Manager
+              WTIDE
+              <span className="ml-2 text-xs font-normal text-[#8d96a6]">
+                War Thunder Localization Manager
+              </span>
             </h1>
             <p className="text-xs text-[#9aa3b2] truncate">
               {wtRoot ? wtRoot : "Nenhuma instalação selecionada"}

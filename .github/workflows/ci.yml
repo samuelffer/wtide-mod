@@ -2,13 +2,13 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, antigravity]
     paths-ignore:
       - "docs/**"
       - "*.md"
       - "LICENSE"
   pull_request:
-    branches: [main]
+    branches: [main, antigravity]
     paths-ignore:
       - "docs/**"
       - "*.md"

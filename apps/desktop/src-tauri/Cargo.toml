@@ -1,11 +1,15 @@
 [workspace]
 
 [package]
-name = "wtlm-desktop"
-version = "0.1.0"
-description = "War Thunder Localization Manager"
+name = "wtide"
+version = "0.1.1"
+description = "WTIDE — War Thunder Localization Manager"
 edition = "2021"
 license = "MIT"
+
+[[bin]]
+name = "WTIDE"
+path = "src/main.rs"
 
 [lib]
 name = "wtlm_desktop_lib"

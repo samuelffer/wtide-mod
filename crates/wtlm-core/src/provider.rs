@@ -95,25 +95,59 @@ impl LocalizationProvider for LocalVromfsProvider {
 
         let contents = read_vromfs_readonly(&vromfs_path)?;
         let mut files = BTreeMap::new();
+        let mut csv_names = Vec::new();
+        let mut text_loc_blk: Option<String> = None;
+
         for (raw_name, bytes) in contents.files {
             // Normaliza caminhos como "lang/units.csv" -> "units.csv"
             let clean = raw_name
                 .strip_prefix("lang/")
                 .unwrap_or(&raw_name)
                 .to_string();
-            if clean.ends_with(".csv") || clean == "localization.blk" {
-                let text = String::from_utf8(bytes).map_err(|e| {
+            if clean.ends_with(".csv") {
+                let raw_text = String::from_utf8(bytes).map_err(|e| {
                     WtlmError::Provider(format!("Arquivo {} não é UTF-8: {}", clean, e))
                 })?;
-                files.insert(clean, text);
+                let no_bom = raw_text
+                    .strip_prefix('\u{FEFF}')
+                    .unwrap_or(&raw_text)
+                    .to_string();
+                csv_names.push(clean.clone());
+                files.insert(clean, no_bom);
+            } else if clean == "localization.blk" {
+                if let Ok(raw_text) = String::from_utf8(bytes) {
+                    if raw_text.contains("locTable{") {
+                        text_loc_blk = Some(raw_text);
+                    }
+                }
             }
         }
 
-        if !files.contains_key("units.csv") || !files.contains_key("localization.blk") {
+        if !files.contains_key("units.csv") {
             return Err(WtlmError::Provider(
-                "vromfs lido, mas units.csv ou localization.blk não foram encontrados".into(),
+                "vromfs lido, mas units.csv não foi encontrado".into(),
             ));
         }
+
+        // Dentro de lang.vromfs.bin, o localization.blk costuma vir em formato BLK binário.
+        // Se for binário, reutilizamos o localization.blk texto já existente em <WT_ROOT>/lang/ (se houver)
+        // ou geramos um localization.blk texto padrão do War Thunder listando todos os CSVs extraídos.
+        let loc_blk = match text_loc_blk {
+            Some(txt) => txt,
+            None => {
+                let existing_disk_blk = self.wt_root.join("lang").join("localization.blk");
+                if let Ok(disk_raw) = fs::read_to_string(&existing_disk_blk) {
+                    if disk_raw.contains("locTable{") {
+                        disk_raw
+                    } else {
+                        synthesize_localization_blk(&csv_names)
+                    }
+                } else {
+                    synthesize_localization_blk(&csv_names)
+                }
+            }
+        };
+        files.insert("localization.blk".into(), loc_blk);
 
         Ok(VanillaBundle {
             version: contents.version.unwrap_or_else(|| "unknown".into()),
@@ -122,6 +156,23 @@ impl LocalizationProvider for LocalVromfsProvider {
             metadata: self.metadata.clone(),
         })
     }
+}
+
+/// Gera um `localization.blk` texto válido no padrão do Dagor Engine listando todos os CSVs oficiais extraídos.
+fn synthesize_localization_blk(csv_names: &[String]) -> String {
+    let mut out = String::from(
+        "english_us:t=\"English\"\n\
+         default_audio:t=\"English\"\n\
+         default_lang:t=\"English\"\n\n\
+         locTable{\n",
+    );
+    for name in csv_names {
+        if name != crate::parser::OVERRIDE_FILENAME {
+            out.push_str(&format!("  file:t=\"%lang/{}\"\n", name));
+        }
+    }
+    out.push_str("}\n");
+    out
 }
 
 /// Provedor de Sandbox para a PoC (Fase 8): simula builds reais do War Thunder v1 e v2
