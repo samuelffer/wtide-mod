@@ -85,6 +85,46 @@ pub struct AircraftEntry {
     pub vanilla_0: String,
     pub vanilla_1: String,
     pub vanilla_2: String,
+    pub clean_name_shop: String,
+    pub clean_name_0: String,
+    pub clean_name_1: String,
+    pub prefix_symbol: Option<String>,
+}
+
+/// Separa símbolos especiais internos da fonte do War Thunder (ex.: `␗`, `▀`, `▄`, `▃`, `▂`, `◄`, PUA)
+/// e normaliza `\u{00A0}` em espaço comum para exibição limpa na UI.
+pub fn split_wt_prefix_symbol(text: &str) -> (Option<char>, String) {
+    let normalized = text.replace('\u{00A0}', " ");
+    let trimmed = normalized.trim();
+    let mut chars = trimmed.chars();
+    if let Some(first) = chars.next() {
+        if is_wt_symbol_char(first) {
+            let rest = chars.as_str().trim_start().to_string();
+            let cleaned = strip_wt_symbols(&rest);
+            return (Some(first), cleaned);
+        }
+    }
+    (None, strip_wt_symbols(trimmed))
+}
+
+fn is_wt_symbol_char(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{2400}'..='\u{243F}' // Control Pictures (␗, ␙, ␠, etc.)
+            | '\u{2580}'..='\u{259F}' // Block Elements (▀, ▄, ▃, ▂, etc.)
+            | '\u{25A0}'..='\u{25FF}' // Geometric Shapes (◄, ►, ◊, etc.)
+            | '\u{E000}'..='\u{F8FF}' // Private Use Area
+    )
+}
+
+fn strip_wt_symbols(text: &str) -> String {
+    text.replace('\u{00A0}', " ")
+        .chars()
+        .filter(|&c| !is_wt_symbol_char(c))
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 impl AircraftEntry {
@@ -97,18 +137,35 @@ impl AircraftEntry {
         }
     }
 
-    /// Calcula o rótulo algorítmico para um preset sem depender de listas estáticas de terceiros.
+    /// Calcula o rótulo algorítmico para um preset preservando o símbolo interno do jogo quando aplicável.
     pub fn compute_preset_label(&self, preset: AircraftPreset, suffix: MarkerSuffix) -> String {
+        let with_prefix = |base_clean: &str| -> String {
+            match &self.prefix_symbol {
+                Some(sym) => format!("{}{}", sym, base_clean),
+                None => base_clean.to_string(),
+            }
+        };
+
         match preset {
             AircraftPreset::Vanilla => self.vanilla_for(suffix).to_string(),
-            AircraftPreset::FullDesignation => self.vanilla_0.clone(),
+            AircraftPreset::FullDesignation => {
+                // Garante designação completa detalhada em todos os marcadores (_shop, _0, _1, _2)
+                with_prefix(&self.clean_name_0)
+            }
             AircraftPreset::TacticalShort => match suffix {
                 MarkerSuffix::Shop => self.vanilla_shop.clone(),
-                MarkerSuffix::Short0 => shorten_tactical(&self.vanilla_0),
-                MarkerSuffix::Medium1 => shorten_tactical(&self.vanilla_0),
-                MarkerSuffix::Reduced2 => extract_family_name(&self.vanilla_1),
+                MarkerSuffix::Short0 | MarkerSuffix::Medium1 => {
+                    with_prefix(&shorten_tactical(&self.clean_name_0))
+                }
+                MarkerSuffix::Reduced2 => extract_family_name(&self.clean_name_1),
             },
-            AircraftPreset::GenericFamily => extract_family_name(&self.vanilla_1),
+            AircraftPreset::GenericFamily => match suffix {
+                MarkerSuffix::Shop => self.vanilla_shop.clone(),
+                MarkerSuffix::Short0 => self.vanilla_0.clone(),
+                MarkerSuffix::Medium1 | MarkerSuffix::Reduced2 => {
+                    extract_family_name(&self.clean_name_1)
+                }
+            },
         }
     }
 }
@@ -147,6 +204,11 @@ pub fn build_aircraft_catalog(
             .unwrap_or(&v_1)
             .to_string();
 
+        let (sym_0, clean_0) = split_wt_prefix_symbol(&v_0);
+        let (sym_shop, clean_shop) = split_wt_prefix_symbol(&v_shop);
+        let (_, clean_1) = split_wt_prefix_symbol(&v_1);
+        let prefix_symbol = sym_0.or(sym_shop).map(|c| c.to_string());
+
         catalog.insert(
             meta.unit_id.clone(),
             AircraftEntry {
@@ -159,6 +221,10 @@ pub fn build_aircraft_catalog(
                 vanilla_0: v_0,
                 vanilla_1: v_1,
                 vanilla_2: v_2,
+                clean_name_shop: clean_shop,
+                clean_name_0: clean_0,
+                clean_name_1: clean_1,
+                prefix_symbol,
             },
         );
     }
@@ -214,6 +280,10 @@ pub fn discover_units_from_csv(
 
         let nation = infer_nation(&unit_id, &v_shop);
         let role = infer_aircraft_role(&unit_id, &v_0);
+        let (sym_0, clean_0) = split_wt_prefix_symbol(&v_0);
+        let (sym_shop, clean_shop) = split_wt_prefix_symbol(&v_shop);
+        let (_, clean_1) = split_wt_prefix_symbol(&v_1);
+        let prefix_symbol = sym_0.or(sym_shop).map(|c| c.to_string());
 
         catalog.insert(
             unit_id.clone(),
@@ -227,6 +297,10 @@ pub fn discover_units_from_csv(
                 vanilla_0: v_0,
                 vanilla_1: v_1,
                 vanilla_2: v_2,
+                clean_name_shop: clean_shop,
+                clean_name_0: clean_0,
+                clean_name_1: clean_1,
+                prefix_symbol,
             },
         );
     }

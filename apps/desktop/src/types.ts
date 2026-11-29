@@ -28,6 +28,10 @@ export interface AircraftEntry {
   vanilla_0: string;
   vanilla_1: string;
   vanilla_2: string;
+  clean_name_shop: string;
+  clean_name_0: string;
+  clean_name_1: string;
+  prefix_symbol: string | null;
 }
 
 export interface UnitOverrideEntry {
@@ -70,10 +74,14 @@ export interface WorkspacePayload {
   installation: DetectedInstallation;
   aircraft: AircraftEntry[];
   profile: UserProfile;
+  mod_active: boolean;
   needs_sync: boolean;
   last_synced_version: string | null;
   game_running: boolean;
   recent_logs: SyncLogEntry[];
+  backup_count: number;
+  vault_path: string;
+  vromfs_hash_short: string;
 }
 
 export interface DiffPreviewItem {

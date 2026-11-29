@@ -1,6 +1,9 @@
 // crates/wtlm-core/src/engine.rs
 use crate::backup::{copy_dir_files, BackupManager};
-use crate::catalog::{build_aircraft_catalog, AircraftEntry, AircraftPreset, MarkerSuffix};
+use crate::catalog::{
+    build_aircraft_catalog, discover_units_from_csv, split_wt_prefix_symbol, AircraftEntry,
+    AircraftPreset, MarkerSuffix,
+};
 use crate::error::{io_err, Result, WtlmError};
 use crate::parser::{
     ensure_test_localization_in_config_blk, inject_override_into_localization_blk, DagorCsv,
@@ -80,7 +83,7 @@ impl<'a> AutoSyncEngine<'a> {
         // Passo 3: Parse estrito do CSV e construção do catálogo semântico de aeronaves
         let units_csv = DagorCsv::parse(units_raw)?;
         let catalog = if bundle.metadata.is_empty() {
-            crate::catalog::discover_units_from_csv(&units_csv, &config.primary_language_column)
+            discover_units_from_csv(&units_csv, &config.primary_language_column)
         } else {
             build_aircraft_catalog(&units_csv, &bundle.metadata, &config.primary_language_column)
         };
@@ -106,40 +109,64 @@ impl<'a> AutoSyncEngine<'a> {
             config.apply_all_language_columns,
         )?;
 
+        let fast_override_only = !opts.inject_commit_fault
+            && from_version.as_deref() == Some(bundle.version.as_str())
+            && self.wt_root.join("lang").join("units.csv").is_file();
+
         let staging_dir = self.vault.root().join("staging").join(&tx_id);
         let staging_lang = staging_dir.join("lang");
         fs::create_dir_all(&staging_lang).map_err(|e| io_err("criar staging/lang", e))?;
 
-        // Escrever todos os arquivos Vanilla limpos no staging (sem alterar o units.csv original!)
-        for (filename, content) in &bundle.files {
-            if filename == "localization.blk" {
-                let updated_blk =
-                    inject_override_into_localization_blk(loc_blk_raw, OVERRIDE_FILENAME)?;
-                atomic_write_bytes(&staging_lang.join(filename), updated_blk.as_bytes())?;
+        let updated_blk = inject_override_into_localization_blk(loc_blk_raw, OVERRIDE_FILENAME)?;
+        let override_serialized = override_csv.serialize();
+
+        if fast_override_only {
+            // Caminho rápido (< 30 ms): a base Vanilla da mesma versão já está em <WT_ROOT>/lang/,
+            // atualiza apenas localization.blk, zz_wtlm_overrides.csv e config.blk.
+            let target_lang = self.wt_root.join("lang");
+            atomic_write_bytes(&target_lang.join("localization.blk"), updated_blk.as_bytes())?;
+            atomic_write_bytes(
+                &target_lang.join(OVERRIDE_FILENAME),
+                override_serialized.as_bytes(),
+            )?;
+
+            let cfg_path = self.wt_root.join("config.blk");
+            let existing_cfg = if cfg_path.exists() {
+                fs::read_to_string(&cfg_path).map_err(|e| io_err("ler config.blk", e))?
             } else {
-                atomic_write_bytes(&staging_lang.join(filename), content.as_bytes())?;
+                String::new()
+            };
+            let updated_cfg = ensure_test_localization_in_config_blk(&existing_cfg, true);
+            atomic_write_bytes(&cfg_path, updated_cfg.as_bytes())?;
+        } else {
+            // Extração completa (primeira ativação ou nova versão do War Thunder detectada!)
+            for (filename, content) in &bundle.files {
+                if filename == "localization.blk" {
+                    atomic_write_bytes(&staging_lang.join(filename), updated_blk.as_bytes())?;
+                } else {
+                    atomic_write_bytes(&staging_lang.join(filename), content.as_bytes())?;
+                }
+            }
+            atomic_write_bytes(
+                &staging_lang.join(OVERRIDE_FILENAME),
+                override_serialized.as_bytes(),
+            )?;
+
+            // Passo 5: Integrity Validator (pré-voo obrigatório antes de tocar no <WT_ROOT>)
+            let _validation = validate_staging_lang_dir(&staging_lang, OVERRIDE_FILENAME)?;
+
+            // Passo 6: Commit Transacional com Rollback garantido em qualquer falha
+            let commit_result =
+                self.commit_staging_to_wt_root(&staging_lang, opts.inject_commit_fault);
+            if let Err(err) = commit_result {
+                self.backups
+                    .restore_snapshot(self.wt_root, &snapshot.backup_id)?;
+                let _ = fs::remove_dir_all(&staging_dir);
+                return Err(err);
             }
         }
 
-        // Escrever arquivo de override isolado
-        let override_serialized = override_csv.serialize();
-        atomic_write_bytes(
-            &staging_lang.join(OVERRIDE_FILENAME),
-            override_serialized.as_bytes(),
-        )?;
-
-        // Passo 5: Integrity Validator (pré-voo obrigatório antes de tocar no <WT_ROOT>)
-        let validation = validate_staging_lang_dir(&staging_lang, OVERRIDE_FILENAME)?;
-
-        // Passo 6: Commit Transacional com Rollback garantido em qualquer falha
-        let commit_result = self.commit_staging_to_wt_root(&staging_lang, opts.inject_commit_fault);
-        if let Err(err) = commit_result {
-            // Rollback automático imediato para o snapshot pré-sync!
-            self.backups
-                .restore_snapshot(self.wt_root, &snapshot.backup_id)?;
-            let _ = fs::remove_dir_all(&staging_dir);
-            return Err(err);
-        }
+        let override_count = override_csv.rows.len();
 
         // Persistir perfil atualizado (com marcações de órfãos/conflitos) e config no cofre JSON externo
         profile.updated_at_ms = now_unix_ms();
@@ -163,7 +190,7 @@ impl<'a> AutoSyncEngine<'a> {
             new_aircraft_detected: new_aircraft.clone(),
             vanilla_changed_conflicts: vanilla_conflicts.clone(),
             orphaned_overrides: orphaned_overrides.clone(),
-            applied_override_keys: validation.override_rows,
+            applied_override_keys: override_count,
             duration_ms,
             status: "success".into(),
         };
@@ -177,7 +204,7 @@ impl<'a> AutoSyncEngine<'a> {
             new_aircraft,
             vanilla_conflicts,
             orphaned_overrides,
-            override_keys_written: validation.override_rows,
+            override_keys_written: override_count,
             duration_ms,
         })
     }
@@ -250,7 +277,7 @@ pub struct DiffPreviewItem {
     pub after: String,
 }
 
-/// Gera uma pré-visualização limpa ("Antes -> Depois") de todas as alterações sem tocar no disco.
+/// Gera uma pré-visualização limpa ("Antes -> Depois") sem caracteres quebrados de fonte do jogo.
 pub fn preview_changes(
     catalog: &BTreeMap<String, AircraftEntry>,
     profile: &UserProfile,
@@ -274,12 +301,15 @@ pub fn preview_changes(
                 before.to_string()
             };
 
-            if after != before {
+            let (_, before_clean) = split_wt_prefix_symbol(before);
+            let (_, after_clean) = split_wt_prefix_symbol(&after);
+
+            if after_clean != before_clean {
                 diffs.push(DiffPreviewItem {
                     unit_id: unit_id.clone(),
                     suffix: suffix.as_str().to_string(),
-                    before: before.to_string(),
-                    after,
+                    before: before_clean,
+                    after: after_clean,
                 });
             }
         }

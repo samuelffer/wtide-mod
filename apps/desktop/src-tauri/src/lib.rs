@@ -6,7 +6,7 @@ use wtlm_core::detector::{
     detect_installations, inspect_installation, is_game_running, DetectedInstallation, LauncherKind,
 };
 use wtlm_core::engine::{preview_changes, AutoSyncEngine, DiffPreviewItem, SyncOptions};
-use wtlm_core::parser::{ensure_test_localization_in_config_blk, DagorCsv};
+use wtlm_core::parser::{ensure_test_localization_in_config_blk, DagorCsv, OVERRIDE_FILENAME};
 use wtlm_core::provider::{LocalVromfsProvider, LocalizationProvider};
 use wtlm_core::storage::{atomic_write_bytes, JsonVault, SyncLogEntry, UserProfile};
 
@@ -21,10 +21,14 @@ pub struct WorkspacePayload {
     pub installation: DetectedInstallation,
     pub aircraft: Vec<AircraftEntry>,
     pub profile: UserProfile,
+    pub mod_active: bool,
     pub needs_sync: bool,
     pub last_synced_version: Option<String>,
     pub game_running: bool,
     pub recent_logs: Vec<SyncLogEntry>,
+    pub backup_count: usize,
+    pub vault_path: String,
+    pub vromfs_hash_short: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -81,47 +85,74 @@ fn read_recent_logs(vault: &JsonVault) -> Vec<SyncLogEntry> {
     logs
 }
 
-#[tauri::command]
-fn detect_game_installations() -> DetectionResponse {
-    DetectionResponse {
-        installations: detect_installations(),
-        game_running: is_game_running(),
-    }
+fn count_backups(vault: &JsonVault) -> usize {
+    let bkp_dir = vault.root().join("backups");
+    fs::read_dir(bkp_dir)
+        .map(|it| it.filter_map(|e| e.ok()).filter(|e| e.path().is_dir()).count())
+        .unwrap_or(0)
 }
 
 #[tauri::command]
-fn load_workspace(wt_root: String) -> Result<WorkspacePayload, String> {
-    let root = Path::new(&wt_root);
-    let installation = inspect_installation(root, LauncherKind::Custom).map_err(|e| e.to_string())?;
-    let vault = open_vault()?;
-    let config = vault.load_config().map_err(|e| e.to_string())?;
-    let profile = load_or_create_profile(&vault)?;
-
-    let provider = LocalVromfsProvider {
-        wt_root: root.to_path_buf(),
-        metadata: Vec::new(),
-    };
-    let bundle = provider.fetch_vanilla().map_err(|e| e.to_string())?;
-    let units_raw = bundle
-        .files
-        .get("units.csv")
-        .ok_or_else(|| "units.csv não encontrado em lang.vromfs.bin".to_string())?;
-    let units_csv = DagorCsv::parse(units_raw).map_err(|e| e.to_string())?;
-    let catalog = discover_units_from_csv(&units_csv, &config.primary_language_column);
-
-    let needs_sync = config.last_synced_version.as_deref() != Some(bundle.version.as_str())
-        || !installation.custom_localization_enabled
-        || !installation.has_lang_dir;
-
-    Ok(WorkspacePayload {
-        installation,
-        aircraft: catalog.into_values().collect(),
-        profile,
-        needs_sync,
-        last_synced_version: config.last_synced_version,
+async fn detect_game_installations() -> Result<DetectionResponse, String> {
+    tauri::async_runtime::spawn_blocking(|| DetectionResponse {
+        installations: detect_installations(),
         game_running: is_game_running(),
-        recent_logs: read_recent_logs(&vault),
     })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn load_workspace(wt_root: String) -> Result<WorkspacePayload, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = Path::new(&wt_root);
+        let installation =
+            inspect_installation(root, LauncherKind::Custom).map_err(|e| e.to_string())?;
+        let vault = open_vault()?;
+        let config = vault.load_config().map_err(|e| e.to_string())?;
+        let profile = load_or_create_profile(&vault)?;
+
+        let provider = LocalVromfsProvider {
+            wt_root: root.to_path_buf(),
+            metadata: Vec::new(),
+        };
+        let bundle = provider.fetch_vanilla().map_err(|e| e.to_string())?;
+        let units_raw = bundle
+            .files
+            .get("units.csv")
+            .ok_or_else(|| "units.csv não encontrado em lang.vromfs.bin".to_string())?;
+        let units_csv = DagorCsv::parse(units_raw).map_err(|e| e.to_string())?;
+        let catalog = discover_units_from_csv(&units_csv, &config.primary_language_column);
+
+        let mod_active = installation.custom_localization_enabled
+            && installation.has_lang_dir
+            && root.join("lang").join(OVERRIDE_FILENAME).is_file();
+
+        let needs_sync = mod_active
+            && config.last_synced_version.as_deref() != Some(bundle.version.as_str());
+
+        let vromfs_hash_short = installation
+            .lang_vromfs_blake3
+            .as_deref()
+            .map(|h| h.chars().take(12).collect())
+            .unwrap_or_else(|| "indisponível".into());
+
+        Ok(WorkspacePayload {
+            installation,
+            aircraft: catalog.into_values().collect(),
+            profile,
+            mod_active,
+            needs_sync,
+            last_synced_version: config.last_synced_version,
+            game_running: is_game_running(),
+            recent_logs: read_recent_logs(&vault),
+            backup_count: count_backups(&vault),
+            vault_path: vault.root().to_string_lossy().to_string(),
+            vromfs_hash_short,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -131,74 +162,86 @@ fn save_user_profile(profile: UserProfile) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn preview_sync(wt_root: String, profile: UserProfile) -> Result<Vec<DiffPreviewItem>, String> {
-    let root = Path::new(&wt_root);
-    let vault = open_vault()?;
-    let config = vault.load_config().map_err(|e| e.to_string())?;
-    let provider = LocalVromfsProvider {
-        wt_root: root.to_path_buf(),
-        metadata: Vec::new(),
-    };
-    let bundle = provider.fetch_vanilla().map_err(|e| e.to_string())?;
-    let units_raw = bundle
-        .files
-        .get("units.csv")
-        .ok_or_else(|| "units.csv não encontrado".to_string())?;
-    let units_csv = DagorCsv::parse(units_raw).map_err(|e| e.to_string())?;
-    let catalog = discover_units_from_csv(&units_csv, &config.primary_language_column);
-    Ok(preview_changes(&catalog, &profile))
-}
-
-#[tauri::command]
-fn apply_sync(wt_root: String, mut profile: UserProfile) -> Result<SyncResponse, String> {
-    if is_game_running() {
-        return Err("Feche o War Thunder e o Launcher antes de sincronizar os arquivos.".into());
-    }
-    let root = Path::new(&wt_root);
-    let info = inspect_installation(root, LauncherKind::Custom).map_err(|e| e.to_string())?;
-    if info.update_in_progress {
-        return Err("Uma atualização do War Thunder está em andamento. Aguarde terminar.".into());
-    }
-
-    let vault = open_vault()?;
-    let engine = AutoSyncEngine::new(root, &vault).map_err(|e| e.to_string())?;
-    let provider = LocalVromfsProvider {
-        wt_root: root.to_path_buf(),
-        metadata: Vec::new(),
-    };
-    let report = engine
-        .sync_with_provider(&provider, &mut profile, SyncOptions::default())
-        .map_err(|e| e.to_string())?;
-
-    Ok(SyncResponse {
-        from_version: report.from_version,
-        to_version: report.to_version,
-        aircraft_total: report.aircraft_total,
-        new_aircraft: report.new_aircraft,
-        vanilla_conflicts: report.vanilla_conflicts,
-        orphaned_overrides: report.orphaned_overrides,
-        override_keys_written: report.override_keys_written,
-        duration_ms: report.duration_ms,
+async fn preview_sync(wt_root: String, profile: UserProfile) -> Result<Vec<DiffPreviewItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = Path::new(&wt_root);
+        let vault = open_vault()?;
+        let config = vault.load_config().map_err(|e| e.to_string())?;
+        let provider = LocalVromfsProvider {
+            wt_root: root.to_path_buf(),
+            metadata: Vec::new(),
+        };
+        let bundle = provider.fetch_vanilla().map_err(|e| e.to_string())?;
+        let units_raw = bundle
+            .files
+            .get("units.csv")
+            .ok_or_else(|| "units.csv não encontrado".to_string())?;
+        let units_csv = DagorCsv::parse(units_raw).map_err(|e| e.to_string())?;
+        let catalog = discover_units_from_csv(&units_csv, &config.primary_language_column);
+        Ok(preview_changes(&catalog, &profile))
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-fn restore_original(req: PathRequest) -> Result<(), String> {
-    if is_game_running() {
-        return Err("Feche o War Thunder antes de restaurar a localização original.".into());
-    }
-    let root = Path::new(&req.wt_root);
-    let lang_dir = root.join("lang");
-    if lang_dir.exists() {
-        fs::remove_dir_all(&lang_dir).map_err(|e| format!("Falha ao remover lang/: {}", e))?;
-    }
-    let cfg_path = root.join("config.blk");
-    if cfg_path.exists() {
-        let raw = fs::read_to_string(&cfg_path).map_err(|e| e.to_string())?;
-        let updated = ensure_test_localization_in_config_blk(&raw, false);
-        atomic_write_bytes(&cfg_path, updated.as_bytes()).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+async fn apply_sync(wt_root: String, mut profile: UserProfile) -> Result<SyncResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if is_game_running() {
+            return Err("Feche o War Thunder e o Launcher antes de aplicar o mod.".into());
+        }
+        let root = Path::new(&wt_root);
+        let info = inspect_installation(root, LauncherKind::Custom).map_err(|e| e.to_string())?;
+        if info.update_in_progress {
+            return Err("Uma atualização do War Thunder está em andamento. Aguarde terminar.".into());
+        }
+
+        let vault = open_vault()?;
+        let engine = AutoSyncEngine::new(root, &vault).map_err(|e| e.to_string())?;
+        let provider = LocalVromfsProvider {
+            wt_root: root.to_path_buf(),
+            metadata: Vec::new(),
+        };
+        let report = engine
+            .sync_with_provider(&provider, &mut profile, SyncOptions::default())
+            .map_err(|e| e.to_string())?;
+
+        Ok(SyncResponse {
+            from_version: report.from_version,
+            to_version: report.to_version,
+            aircraft_total: report.aircraft_total,
+            new_aircraft: report.new_aircraft,
+            vanilla_conflicts: report.vanilla_conflicts,
+            orphaned_overrides: report.orphaned_overrides,
+            override_keys_written: report.override_keys_written,
+            duration_ms: report.duration_ms,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn restore_original(req: PathRequest) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if is_game_running() {
+            return Err("Feche o War Thunder antes de restaurar o jogo original.".into());
+        }
+        let root = Path::new(&req.wt_root);
+        let lang_dir = root.join("lang");
+        if lang_dir.exists() {
+            fs::remove_dir_all(&lang_dir).map_err(|e| format!("Falha ao remover lang/: {}", e))?;
+        }
+        let cfg_path = root.join("config.blk");
+        if cfg_path.exists() {
+            let raw = fs::read_to_string(&cfg_path).map_err(|e| e.to_string())?;
+            let updated = ensure_test_localization_in_config_blk(&raw, false);
+            atomic_write_bytes(&cfg_path, updated.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -232,5 +275,5 @@ pub fn run() {
             import_preset_file,
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar WT Localization Manager");
+        .expect("erro ao iniciar WTIDE");
 }

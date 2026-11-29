@@ -191,12 +191,16 @@ pub fn is_update_in_progress(wt_root: &Path, launcher: LauncherKind) -> bool {
 }
 
 /// Verifica passivamente (sem abrir handles de processo nem tocar em memória) se o War Thunder
-/// ou o BattlEye estão em execução no Windows.
+/// ou o BattlEye estão em execução no Windows, sem piscar janela de console (CREATE_NO_WINDOW).
 pub fn is_game_running() -> bool {
     #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         let output = Command::new("tasklist")
             .args(["/NH", "/FO", "CSV"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output();
         if let Ok(out) = output {
             let stdout = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
