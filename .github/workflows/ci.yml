@@ -3,31 +3,51 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "*.md"
+      - "LICENSE"
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  rust-core:
+  check:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Run wtlm-core & wtlm-cli tests
-        run: cargo test --workspace --release
 
-  desktop-build-check:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Install & build React frontend
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Test Rust core & CLI
+        run: cargo test --workspace --release
+
+      - name: Build React frontend
         working-directory: apps/desktop
         run: |
-          npm install
+          npm ci
           npm run build
-      - name: Check Tauri Rust backend
+
+      - name: Check Tauri desktop backend
         working-directory: apps/desktop/src-tauri
         run: cargo check

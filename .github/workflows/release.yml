@@ -6,21 +6,38 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            . -> target
+            apps/desktop/src-tauri -> target
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: dtolnay/rust-toolchain@stable
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
       - name: Install frontend dependencies
         working-directory: apps/desktop
-        run: npm install
+        run: npm ci
+
       - name: Build Tauri Windows Installer (.exe / .msi)
         uses: tauri-apps/tauri-action@v0
         env:
@@ -30,12 +47,14 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: "War Thunder Localization Manager ${{ github.ref_name }}"
           releaseBody: "Instalador Windows gerado automaticamente pelo GitHub Actions."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: false
+
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: wtlm-windows-installer
+          retention-days: 14
           path: |
             apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
             apps/desktop/src-tauri/target/release/bundle/msi/*.msi
