@@ -49,7 +49,7 @@ export const api = {
     const selected = await open({
       directory: true,
       multiple: false,
-      title: "Selecione a pasta principal do War Thunder",
+      title: "Select the main War Thunder folder",
     });
     if (!selected || Array.isArray(selected)) return null;
     return selected;

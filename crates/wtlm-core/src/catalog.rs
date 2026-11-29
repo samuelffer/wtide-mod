@@ -113,6 +113,8 @@ fn is_wt_symbol_char(ch: char) -> bool {
         '\u{2400}'..='\u{243F}' // Control Pictures (␗, ␙, ␠, etc.)
             | '\u{2580}'..='\u{259F}' // Block Elements (▀, ▄, ▃, ▂, etc.)
             | '\u{25A0}'..='\u{25FF}' // Geometric Shapes (◄, ►, ◊, etc.)
+            | '\u{2600}'..='\u{27BF}' // Misc Symbols & Dingbats (☢, ★, ☆, ✠, etc.)
+            | '\u{2B00}'..='\u{2BFF}' // Misc Symbols and Arrows
             | '\u{E000}'..='\u{F8FF}' // Private Use Area
     )
 }
@@ -375,11 +377,14 @@ fn classify_unit_id(id: &str) -> VehicleCategory {
         return VehicleCategory::Ground;
     }
 
-    // Ignorar drones/IA/objetos auxiliares
+    // Ignorar drones/IA/objetos auxiliares e clones não-jogáveis de killstreak/tutorial
     if lower.starts_with("ucav_")
         || lower.starts_with("uav_")
         || lower.starts_with("ai_")
         || lower.starts_with("structures/")
+        || lower.ends_with("_killstreak")
+        || lower.contains("_killstreak_")
+        || lower.ends_with("_tutorial")
     {
         return VehicleCategory::Unknown;
     }

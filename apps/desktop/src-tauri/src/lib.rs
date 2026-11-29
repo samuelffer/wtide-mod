@@ -64,7 +64,7 @@ fn load_or_create_profile(vault: &JsonVault) -> Result<UserProfile, String> {
     match vault.load_profile("default") {
         Ok(p) => Ok(p),
         Err(_) => {
-            let p = UserProfile::new("default", "Perfil Principal", AircraftPreset::FullDesignation);
+            let p = UserProfile::new("default", "Main Profile", AircraftPreset::FullDesignation);
             vault.save_profile(&p).map_err(|e| e.to_string())?;
             Ok(p)
         }
@@ -120,7 +120,7 @@ async fn load_workspace(wt_root: String) -> Result<WorkspacePayload, String> {
         let units_raw = bundle
             .files
             .get("units.csv")
-            .ok_or_else(|| "units.csv não encontrado em lang.vromfs.bin".to_string())?;
+            .ok_or_else(|| "units.csv not found in lang.vromfs.bin".to_string())?;
         let units_csv = DagorCsv::parse(units_raw).map_err(|e| e.to_string())?;
         let catalog = discover_units_from_csv(&units_csv, &config.primary_language_column);
 
@@ -135,7 +135,7 @@ async fn load_workspace(wt_root: String) -> Result<WorkspacePayload, String> {
             .lang_vromfs_blake3
             .as_deref()
             .map(|h| h.chars().take(12).collect())
-            .unwrap_or_else(|| "indisponível".into());
+            .unwrap_or_else(|| "unavailable".into());
 
         Ok(WorkspacePayload {
             installation,
@@ -175,7 +175,7 @@ async fn preview_sync(wt_root: String, profile: UserProfile) -> Result<Vec<DiffP
         let units_raw = bundle
             .files
             .get("units.csv")
-            .ok_or_else(|| "units.csv não encontrado".to_string())?;
+            .ok_or_else(|| "units.csv not found".to_string())?;
         let units_csv = DagorCsv::parse(units_raw).map_err(|e| e.to_string())?;
         let catalog = discover_units_from_csv(&units_csv, &config.primary_language_column);
         Ok(preview_changes(&catalog, &profile))
@@ -188,12 +188,12 @@ async fn preview_sync(wt_root: String, profile: UserProfile) -> Result<Vec<DiffP
 async fn apply_sync(wt_root: String, mut profile: UserProfile) -> Result<SyncResponse, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if is_game_running() {
-            return Err("Feche o War Thunder e o Launcher antes de aplicar o mod.".into());
+            return Err("Close War Thunder and the Launcher before applying the mod.".into());
         }
         let root = Path::new(&wt_root);
         let info = inspect_installation(root, LauncherKind::Custom).map_err(|e| e.to_string())?;
         if info.update_in_progress {
-            return Err("Uma atualização do War Thunder está em andamento. Aguarde terminar.".into());
+            return Err("A War Thunder update is currently in progress. Wait for it to finish.".into());
         }
 
         let vault = open_vault()?;
@@ -225,12 +225,12 @@ async fn apply_sync(wt_root: String, mut profile: UserProfile) -> Result<SyncRes
 async fn restore_original(req: PathRequest) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if is_game_running() {
-            return Err("Feche o War Thunder antes de restaurar o jogo original.".into());
+            return Err("Close War Thunder before restoring the default game files.".into());
         }
         let root = Path::new(&req.wt_root);
         let lang_dir = root.join("lang");
         if lang_dir.exists() {
-            fs::remove_dir_all(&lang_dir).map_err(|e| format!("Falha ao remover lang/: {}", e))?;
+            fs::remove_dir_all(&lang_dir).map_err(|e| format!("Failed to remove lang/: {}", e))?;
         }
         let cfg_path = root.join("config.blk");
         if cfg_path.exists() {
@@ -275,5 +275,5 @@ pub fn run() {
             import_preset_file,
         ])
         .run(tauri::generate_context!())
-        .expect("erro ao iniciar WTIDE");
+        .expect("failed to start WTIDE");
 }

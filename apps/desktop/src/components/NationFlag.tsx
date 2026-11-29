@@ -6,29 +6,29 @@ interface NationFlagProps {
 }
 
 const LABELS: Record<string, string> = {
-  usa: "EUA",
-  germany: "Alemanha",
-  ussr: "URSS",
-  britain: "Reino Unido",
-  japan: "Japão",
+  usa: "USA",
+  germany: "Germany",
+  ussr: "USSR",
+  britain: "Great Britain",
+  japan: "Japan",
   china: "China",
-  italy: "Itália",
-  france: "França",
-  sweden: "Suécia",
+  italy: "Italy",
+  france: "France",
+  sweden: "Sweden",
   israel: "Israel",
-  other: "Outro",
+  other: "Other",
 };
 
 export const NationFlag: React.FC<NationFlagProps> = ({
   nation,
-  className = "w-6 h-4",
+  className = "w-5 h-3.5",
 }) => {
   const title = LABELS[nation] ?? nation.toUpperCase();
 
   return (
     <span
       title={title}
-      className={`inline-flex shrink-0 overflow-hidden rounded-[4px] shadow-xs ring-1 ring-white/10 ${className}`}
+      className={`inline-flex shrink-0 overflow-hidden rounded-[2px] ${className}`}
     >
       <svg
         viewBox="0 0 24 16"
