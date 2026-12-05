@@ -48,11 +48,16 @@ jobs:
         working-directory: apps/desktop
         run: npx tauri build --no-bundle
 
-      - name: Commit WTIDE.exe and version.json into build/ folder on antigravity branch
+      - name: Build standalone wtide-cli.exe
+        run: cargo build --release -p wtlm-cli
+
+      - name: Commit WTIDE.exe, wtide-cli.exe, WTIDE.bat and version.json into build/ folder on antigravity branch
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path build | Out-Null
           Copy-Item "apps/desktop/src-tauri/target/release/WTIDE.exe" "build/WTIDE.exe" -Force
+          Copy-Item "target/release/wtlm-cli.exe" "build/wtide-cli.exe" -Force
+          Copy-Item "WTIDE.bat" "build/WTIDE.bat" -Force
           $hash = (Get-FileHash "build/WTIDE.exe" -Algorithm SHA256).Hash
           "$hash  WTIDE.exe" | Out-File -Encoding ascii "build/WTIDE-SHA256.txt"
 
@@ -66,11 +71,11 @@ jobs:
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f build/WTIDE.exe build/WTIDE-SHA256.txt build/version.json
+          git add -f build/WTIDE.exe build/wtide-cli.exe build/WTIDE.bat build/WTIDE-SHA256.txt build/version.json
           if (git diff --cached --quiet) {
-            Write-Output "No changes in build/WTIDE.exe"
+            Write-Output "No changes in build/"
           } else {
-            git commit -m "chore(build): update portable WTIDE.exe v$($conf.version) [skip ci]"
+            git commit -m "chore(build): update portable WTIDE.exe & wtide-cli.exe v$($conf.version) [skip ci]"
             git pull --rebase origin antigravity
             git push origin HEAD:antigravity
           }
