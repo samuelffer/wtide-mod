@@ -128,8 +128,12 @@ async fn load_workspace(wt_root: String) -> Result<WorkspacePayload, String> {
             && installation.has_lang_dir
             && root.join("lang").join(OVERRIDE_FILENAME).is_file();
 
-        let needs_sync = mod_active
-            && config.last_synced_version.as_deref() != Some(bundle.version.as_str());
+        let current_vanilla_blake3 = bundle.content_blake3();
+        let version_changed =
+            config.last_synced_version.as_deref() != Some(bundle.version.as_str());
+        let content_changed =
+            config.last_vanilla_blake3.as_deref() != Some(current_vanilla_blake3.as_str());
+        let needs_sync = mod_active && (version_changed || content_changed);
 
         let vromfs_hash_short = installation
             .lang_vromfs_blake3

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Download,
   FolderOpen,
@@ -22,7 +23,7 @@ import type {
   WorkspacePayload,
 } from "./types";
 
-const APP_VERSION = "0.1.8";
+const APP_VERSION = "0.1.9";
 const GITHUB_REPO_URL = "https://github.com/samuelffer/wtide-mod";
 const UPDATE_MANIFEST_URL =
   "https://raw.githubusercontent.com/samuelffer/wtide-mod/antigravity/build/version.json";
@@ -581,6 +582,39 @@ export default function App() {
         </div>
       )}
 
+      {/* War Thunder Game Update Alert (Prevents stale lang/ key bugs like aircraft/f4s) */}
+      {workspace && workspace.needs_sync && (
+        <div className="px-3 py-2 bg-[#2a2114] border-b border-[#6b4c1a] flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-[#f3b659] shrink-0 mt-0.5" />
+            <div className="text-[12px] leading-snug min-w-0">
+              <div className="font-semibold text-[#f8ddb0]">
+                War Thunder Update Detected
+                {workspace.last_synced_version &&
+                workspace.installation.detected_version &&
+                workspace.last_synced_version !== workspace.installation.detected_version
+                  ? ` (v${workspace.last_synced_version} -> v${workspace.installation.detected_version})`
+                  : workspace.installation.detected_version
+                  ? ` (v${workspace.installation.detected_version} localization files changed)`
+                  : ""}
+              </div>
+              <div className="text-[#e0c392]">
+                Re-apply WTIDE Mod to refresh base localization files and prevent missing vehicle key bugs (such as{" "}
+                <span className="font-mono text-[#f8ddb0]">aircraft/f4s</span>).
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => void handleClickApply()}
+            disabled={busy}
+            className="px-3 py-1 bg-[#1f7a3e] hover:bg-[#25904a] border border-[#2b9950] text-[12px] font-semibold text-white flex items-center gap-1.5 transition shrink-0 disabled:opacity-40"
+          >
+            {busy && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+            Re-Apply Mod Now
+          </button>
+        </div>
+      )}
+
       {/* Feedback Banner */}
       {banner && (
         <div
@@ -843,8 +877,28 @@ export default function App() {
                         <td className="px-2 py-1 text-[#8a8a8a] border-r border-[#222222]">
                           Layer
                         </td>
-                        <td className="px-2 py-1 text-[#d4d4d4]">
-                          {workspace.mod_active ? "Active Override" : "Vanilla Base"}
+                        <td
+                          className={`px-2 py-1 ${
+                            workspace.needs_sync
+                              ? "text-[#f3b659] font-semibold"
+                              : "text-[#d4d4d4]"
+                          }`}
+                        >
+                          {workspace.needs_sync
+                            ? "Outdated (Re-Apply Required)"
+                            : workspace.mod_active
+                            ? "Active Override"
+                            : "Vanilla Base"}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td className="px-2 py-1 text-[#8a8a8a] border-r border-[#222222]">
+                          Synced WT
+                        </td>
+                        <td className="px-2 py-1 font-mono text-[#d4d4d4]">
+                          {workspace.last_synced_version
+                            ? `v${workspace.last_synced_version}`
+                            : "Not synced"}
                         </td>
                       </tr>
                       <tr>
@@ -938,14 +992,24 @@ export default function App() {
                   className={`w-1.5 h-1.5 ${
                     workspace.game_running
                       ? "bg-[#b52a2a]"
+                      : workspace.needs_sync
+                      ? "bg-[#f3b659]"
                       : workspace.mod_active
                       ? "bg-[#d4d4d4]"
                       : "bg-[#6b6b6b]"
                   }`}
                 />
-                <span className="text-[#d4d4d4]">
+                <span
+                  className={
+                    workspace.needs_sync && !workspace.game_running
+                      ? "text-[#f3b659] font-semibold"
+                      : "text-[#d4d4d4]"
+                  }
+                >
                   {workspace.game_running
                     ? "Close War Thunder To Edit"
+                    : workspace.needs_sync
+                    ? "War Thunder Updated — Re-Apply Mod"
                     : workspace.mod_active
                     ? "Mod Active"
                     : "Original Game"}
