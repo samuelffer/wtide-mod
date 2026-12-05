@@ -39,7 +39,7 @@ jobs:
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
 
-      - name: Test Rust core & CLI
+      - name: Test Rust core
         run: cargo test --workspace --release
 
       - name: Build React frontend

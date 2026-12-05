@@ -21,18 +21,26 @@ const LABELS: Record<string, string> = {
 
 export const NationFlag: React.FC<NationFlagProps> = ({
   nation,
-  className = "w-5 h-3.5",
+  className,
 }) => {
   const title = LABELS[nation] ?? nation.toUpperCase();
 
   return (
     <span
       title={title}
-      className={`inline-flex shrink-0 overflow-hidden rounded-[2px] ${className}`}
+      className={className}
+      style={{
+        display: "inline-flex",
+        flexShrink: 0,
+        width: "24px",
+        height: "16px",
+        overflow: "hidden",
+        borderRadius: "2px",
+      }}
     >
       <svg
         viewBox="0 0 24 16"
-        className="w-full h-full block"
+        style={{ width: "100%", height: "100%", display: "block" }}
         shapeRendering="geometricPrecision"
         aria-label={title}
       >

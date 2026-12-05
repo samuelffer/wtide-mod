@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
     "crates/wtlm-core",
-    "crates/wtlm-cli",
 ]
 exclude = [
     "apps/desktop/src-tauri",

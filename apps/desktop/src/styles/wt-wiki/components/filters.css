@@ -1,0 +1,147 @@
+/* ==========================================================================
+   War Thunder Wiki — filter bar (.unit-filters / .unit-filter)
+   ========================================================================== */
+
+.unit-filters { margin-bottom: 15px; }
+
+.unit-filters_panel {
+  position: relative;
+  width: 100%;
+  padding: 9px 0;
+  background-color: var(--wt-bg-block);
+}
+
+/* hairline rule that sits above the filter row */
+.unit-filters_line {
+  height: 2px;
+  padding: 0 10px;
+  background-color: var(--wt-bg-block);
+}
+
+.unit-filters_line::before {
+  content: "";
+  display: block;
+  height: 2px;
+  background-color: var(--wt-border-color);
+}
+
+.unit-filters_wrapper {
+  display: flex;
+  gap: 6px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.unit-filters_wrapper::-webkit-scrollbar { display: none; }
+
+/* disabled state while a filter request is in flight */
+.unit-filters.unready .unit-filters_wrapper,
+.unit-filters.unready .unit-filters_view,
+.unit-filters.unready .unit-br-modes {
+  opacity: 0.5;
+  pointer-events: none;
+}
+
+.unit-filters_loading-label { display: none; }
+.unit-filters.unready .unit-filters_loading-label { display: block; }
+
+/* --- the pill button --- */
+.unit-filter {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  max-height: 34px;
+  padding: 0 13px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--wt-text-primary);
+  background-color: var(--wt-border-color);
+  border: 2px solid var(--wt-border-color);
+  border-radius: var(--wt-radius-sm);
+  transition: border 0.2s;
+}
+
+.unit-filter:disabled { opacity: 0.75; }
+.unit-filter:hover { border: 2px solid #bfbfbf; }
+.unit-filter.active { border-color: var(--wt-active-color); }
+.unit-filter .bi { font-size: 15px; }
+
+.unit-filter_search .unit-filter {
+  width: 100%;
+  padding-left: 40px;
+}
+
+/* --- result count + view switcher --- */
+.unit-filters_result {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  font-size: 14px;
+  background-color: var(--wt-bg-block);
+}
+
+.unit-filters_amount { font-weight: 500; }
+
+.unit-filters_view {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--wt-text-primary);
+  background-color: var(--wt-bg-block);
+  border: 1px solid var(--wt-border-color);
+  border-radius: var(--wt-radius-sm);
+  transition: background-color 0.2s;
+}
+
+.unit-filters_view:hover { background-color: var(--wt-hover-bg); }
+.unit-filters_view.active { background-color: var(--wt-border-color); }
+
+.unit-filters_clear {
+  height: 30px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--wt-text-primary);
+  background-color: var(--wt-bg-block);
+  border: 0;
+  border-radius: var(--wt-radius-sm);
+  opacity: 0.75;
+  transition: 0.2s;
+}
+
+.unit-filters_clear:hover { opacity: 1; }
+.unit-filters .vr { background-color: var(--wt-border-color); opacity: 1; }
+
+/* --- dropdown panels --- */
+.unit-filters_container .dropdown-menu {
+  max-height: 300px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.unit-filters_container .dropdown-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+@media (max-width: 999.98px) {
+  .unit-filters_container { flex-direction: column; }
+  .unit-filters_container .dropdown-center { display: flex; }
+  .unit-filters_container .unit-filter {
+    flex-grow: 1;
+    flex-shrink: 0;
+    height: 38px;
+    max-height: 38px;
+    padding: 0 16px;
+  }
+  .unit-filters_container .unit-filter .bi { margin-left: auto; }
+  .unit-filters_container .dropdown-menu { width: 100%; }
+}

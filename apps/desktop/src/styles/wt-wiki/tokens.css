@@ -1,0 +1,161 @@
+/* ==========================================================================
+   War Thunder Wiki — design tokens
+   Extracted from https://wiki.warthunder.com (app.50f1018af879d64dc69e.min.css)
+   Drop this file in first; every other component file consumes these vars.
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* page shell */
+  --wt-bg-body: #F1F1F1;
+  --wt-bg-block: #fff;
+  --wt-bg-header: #263238;
+  --wt-text-primary: #000;
+  --wt-text-secondary: #595959;
+  --wt-border-color: #e8e8e8;
+  --wt-active-color: #4ab4ff;
+  --wt-active-bg: #E7F6FF;
+  --wt-hover-bg: rgb(222 222 222);
+
+  /* unit tree / list palette is FIXED — same in both themes */
+  --wt-tree-bg: #242e33;
+  --wt-tree-text: #f8f9fa;
+  --wt-tree-header-bg: #36424e;
+  --wt-tree-header-text: rgba(255, 255, 255, 0.8);
+  --wt-tree-subheader-text: rgba(195, 195, 195, 0.75);
+  --wt-tree-item-bg: #2c404c;
+  --wt-tree-item-prem-bg: #3a2f18;
+  --wt-tree-item-squad-bg: #2b3a2b;
+  --wt-tree-item-text: #ffffff;
+  --wt-tree-popup-bg: #405561;
+  --wt-tree-popup-border: #2c404c;
+  --wt-tree-vline: rgba(255, 255, 255, 0.25);
+  --wt-tree-highlight-ring: #2a363c;
+  --wt-tree-fade: rgba(0, 0, 0, 0.5);
+
+  /* accents */
+  --wt-accent-premium: #c79c00;
+  --wt-accent-regular: #007fcb;
+  --wt-accent-squad: #1f9900;
+  --wt-accent-play: #e53935;
+  --wt-accent-play-hover: #dd4831;
+  --wt-accent-buy: #c84632;
+  --wt-rank-1: #ff9225;
+  --wt-rank-2: #7e7e7e;
+  --wt-rank-3: #b41c1c;
+
+  /* geometry */
+  --wt-radius-xs: 2px;
+  --wt-radius-sm: 3px;
+  --wt-radius: 5px;
+
+  --wt-tree-item-w: 120px;
+  --wt-tree-item-h: 48px;
+  --wt-tree-folder-h: 52px;
+  --wt-tree-l-width: 648px;
+  --wt-tree-r-width: 252px;
+  --wt-tree-minwidth: 955px;
+  --wt-tree-gap: 12px;
+
+  --wt-page-width: 1180px;
+  --wt-content-width: 960px;
+  --wt-nav-width: 200px;
+  --wt-header-h: 50px;
+
+  /* type */
+  --wt-font: Roboto, Tahoma, sans-serif;
+  --wt-font-unit: "WTSymbols", "Roboto", Tahoma, sans-serif;
+  --wt-font-icons: bootstrap-icons;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --wt-bg-body: #161617;
+  --wt-bg-block: #232324;
+  --wt-bg-header: #0a0e0f;
+  --wt-text-primary: #dee2e6;
+  --wt-text-secondary: #969c9d;
+  --wt-border-color: #404040;
+  --wt-active-color: #195783;
+  --wt-active-bg: #1e3545;
+  --wt-hover-bg: rgb(0 0 0);
+}
+
+/* ---- base ---- */
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: var(--wt-font);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 400;
+  color: var(--wt-text-primary);
+  background-color: var(--wt-bg-body);
+}
+
+a { color: inherit; }
+
+/* ---- page shell ---- */
+.wt-header {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  width: 100%;
+  height: var(--wt-header-h);
+  background-color: var(--wt-bg-header);
+}
+
+.wt-header__inner {
+  position: relative;
+  width: var(--wt-page-width);
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wt-layout {
+  width: var(--wt-page-width);
+  margin: 1rem auto 0;
+  display: grid;
+  grid-template-columns: var(--wt-nav-width) var(--wt-content-width);
+  gap: 20px;
+  position: relative;
+}
+
+.wt-nav { width: var(--wt-nav-width); }
+
+.wt-nav__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 20px;
+  font-size: 14px;
+  color: var(--wt-text-primary);
+  text-decoration: none;
+}
+
+.wt-nav__item:hover,
+.wt-nav__item.active { background-color: var(--wt-active-bg); }
+.wt-nav__item.active { border-right: 5px solid var(--wt-active-color); }
+
+@media (max-width: 1219.98px) {
+  .wt-header__inner { width: 960px; }
+  .wt-layout { grid-template-columns: 100%; width: 960px; }
+}
+@media (max-width: 999.98px) {
+  .wt-header__inner { width: 640px; }
+  .wt-layout { width: 640px; }
+}
+@media (max-width: 679.98px) {
+  .wt-header__inner { width: 100%; padding: 0 10px; }
+  .wt-layout { width: 100%; margin-top: 0; }
+}

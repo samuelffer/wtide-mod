@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plane } from "lucide-react";
 
-interface AircraftThumbProps {
+interface WikiUnitCardProps {
   unitId: string;
   imageSlug?: string;
-  name: string;
+  displayName: string;
+  badgeText?: string;
+  variant?: "regular" | "squad" | "prem";
 }
 
 const STRIP_SUFFIXES = [
@@ -58,54 +59,71 @@ function buildSlugCandidates(unitId: string, imageSlug?: string): string[] {
   return candidates;
 }
 
-export const AircraftThumb: React.FC<AircraftThumbProps> = ({
+export const WikiUnitCard: React.FC<WikiUnitCardProps> = ({
   unitId,
   imageSlug,
-  name,
+  displayName,
+  badgeText,
+  variant = "regular",
 }) => {
   const urls = useMemo(() => {
     const slugs = buildSlugCandidates(unitId, imageSlug);
     const list: string[] = [];
-    // Prioritize uncropped full studio renders (`images/`) first, then `slots/`
-    for (const s of slugs) {
-      list.push(`https://static.encyclopedia.warthunder.com/images/${s}.png`);
-    }
     for (const s of slugs) {
       list.push(`https://static.encyclopedia.warthunder.com/slots/${s}.png`);
+    }
+    for (const s of slugs) {
+      list.push(`https://static.encyclopedia.warthunder.com/images/${s}.png`);
     }
     return list;
   }, [unitId, imageSlug]);
 
   const [urlIndex, setUrlIndex] = useState(0);
-  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     setUrlIndex(0);
-    setLoaded(false);
   }, [unitId, imageSlug]);
 
   const src = urlIndex < urls.length ? urls[urlIndex] : null;
+  const variantClass =
+    variant === "squad"
+      ? "wt-tree_item--squad"
+      : variant === "prem"
+      ? "wt-tree_item--prem"
+      : "";
 
   return (
-    <div className="relative h-12 w-28 shrink-0 flex items-center justify-center">
-      {(!src || !loaded) && (
-        <Plane className="w-4 h-4 text-white/20" strokeWidth={1.6} />
-      )}
+    <div className={`wt-tree_item ${variantClass}`} style={{ borderRadius: "var(--wt-radius)" }}>
       {src && (
-        <img
-          src={src}
-          alt={name}
-          loading="lazy"
-          decoding="async"
-          onLoad={() => setLoaded(true)}
-          onError={() => {
-            setLoaded(false);
-            setUrlIndex((prev) => prev + 1);
+        <>
+          <img
+            src={src}
+            alt=""
+            style={{ display: "none" }}
+            onError={() => setUrlIndex((i) => i + 1)}
+          />
+          <div
+            className="wt-tree_item-icon"
+            style={{ backgroundImage: `url("${src}")` }}
+          />
+        </>
+      )}
+      <div className="wt-tree_item-text">
+        <span>{displayName}</span>
+      </div>
+      {badgeText && (
+        <div
+          style={{
+            position: "absolute",
+            right: "5px",
+            bottom: "2px",
+            fontSize: "11px",
+            color: "rgba(255, 255, 255, 0.78)",
+            pointerEvents: "none",
           }}
-          className={`max-h-full max-w-full w-auto h-auto object-contain transition-opacity duration-200 ${
-            loaded ? "opacity-100" : "opacity-0"
-          }`}
-        />
+        >
+          {badgeText}
+        </div>
       )}
     </div>
   );

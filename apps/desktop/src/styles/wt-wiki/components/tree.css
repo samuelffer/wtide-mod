@@ -1,0 +1,332 @@
+/* ==========================================================================
+   War Thunder Wiki — unit tree component
+   Faithful reproduction of the live `.wt-tree` stylesheet.
+   Only change vs. the source: the five base64 card textures were extracted to
+   assets/textures/*.png and are referenced by path.
+   ========================================================================== */
+
+/* --- scroll container + zoom wrapper --- */
+.wt-tree {
+  position: relative;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.wt-tree__zoom-wrapper,
+.unit-tree_zoom-wrapper {
+  position: sticky;
+  bottom: 0;
+  padding: 10px;
+  margin-top: -60px;
+  display: flex;
+  justify-content: right;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.unit-tree_zoom {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background-color: var(--wt-bg-body);
+  border-radius: var(--wt-radius);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: all;
+}
+
+/* --- wrapper / instance --- */
+.wt-tree_wrapper {
+  display: table;
+  position: relative;
+  width: 100%;
+  transform-origin: 0 0;
+}
+
+.wt-tree_instance {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 400px;
+  background-color: var(--wt-tree-bg);
+  color: var(--wt-tree-text);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+/* --- 5-column grid: [gutter] [left half] [spine] [right half] [gutter] --- */
+.wt-tree_row {
+  display: grid;
+  grid-template-columns: 1fr var(--wt-tree-l-width) 1px var(--wt-tree-r-width) 1fr;
+  width: 100%;
+  min-width: var(--wt-tree-minwidth);
+  gap: var(--wt-tree-gap);
+}
+
+/* --- vertical connector line --- */
+.wt-tree_v-line {
+  position: relative;
+  min-width: 1px;
+  width: 1px;
+}
+
+.wt-tree_v-line_instance {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  left: 0;
+  top: 0;
+}
+
+.wt-tree_v-line_instance::before {
+  content: "";
+  display: block;
+  width: 1px;
+  height: 100%;
+  margin: auto;
+  box-sizing: border-box;
+  border-radius: 2px;
+  background-color: var(--wt-tree-vline);
+}
+
+/* --- header band --- */
+.wt-tree_header {
+  text-align: center;
+  background-color: var(--wt-tree-header-bg);
+  font-size: 14px;
+  height: 30px;
+  color: var(--wt-tree-header-text);
+  gap: 0 !important;
+}
+
+.wt-tree_header > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+}
+
+.wt-tree_header .wt-tree_v-line_instance { padding: 5px 0; }
+
+/* --- sub-header (rank labels) --- */
+.wt-tree_r-header {
+  font-size: 12px;
+  height: 22px;
+  color: var(--wt-tree-subheader-text);
+}
+
+.wt-tree_r-header_label {
+  border-top: 1px solid var(--wt-tree-vline);
+  padding-top: 3px;
+}
+
+.wt-tree_r-header_label span { font-family: serif; }
+
+.wt-tree_r-header--first .wt-tree_r-header_label { border-top: 0; }
+.wt-tree_r-header--first .wt-tree_v-line_instance { padding-top: 5px; }
+.wt-tree_r-header > div:first-child .wt-tree_r-header_label { margin-left: 12px; }
+.wt-tree_r-header > div:last-child .wt-tree_r-header_label { margin-right: 12px; }
+
+/* --- footer + rank table --- */
+.wt-tree_footer {
+  min-height: 5px;
+  height: 100%;
+  flex-grow: 1;
+}
+
+.wt-tree_footer .wt-tree_v-line_instance { padding-bottom: 5px; }
+
+.wt-tree_rank-instance {
+  margin-top: 5px;
+  margin-bottom: 20px;
+}
+
+.wt-tree_rank-instance td {
+  position: relative;
+  width: var(--wt-tree-item-w);
+  min-width: var(--wt-tree-item-w);
+  height: var(--wt-tree-item-h);
+  min-height: var(--wt-tree-item-h);
+  padding: 0 6px 30px;
+  box-sizing: content-box;
+}
+
+.wt-tree_rank-instance tr:last-child td { padding-bottom: 0; }
+.wt-tree_rank-instance td:first-child { padding-left: 0; }
+.wt-tree_rank-instance td:last-child { padding-right: 0; }
+
+/* --- vehicle card --- */
+.wt-tree_item {
+  position: relative;
+  width: var(--wt-tree-item-w);
+  min-width: var(--wt-tree-item-w);
+  height: var(--wt-tree-item-h);
+  min-height: var(--wt-tree-item-h);
+  background-color: var(--wt-tree-item-bg);
+  background-image: url("../assets/textures/tree_item.png");
+  background-size: 120px 48px;
+  overflow: hidden;
+}
+
+.wt-tree_item--prem {
+  background-color: var(--wt-tree-item-prem-bg);
+  background-image: url("../assets/textures/tree_item_prem.png");
+}
+
+.wt-tree_item--squad {
+  background-color: var(--wt-tree-item-squad-bg);
+  background-image: url("../assets/textures/tree_item_squad.png");
+}
+
+.wt-tree_item-icon {
+  width: 115px;
+  height: 43px;
+  margin-left: 5px;
+  margin-top: 5px;
+  background-size: auto 100%;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.wt-tree_item-text {
+  position: absolute;
+  top: 0;
+  width: 110px;
+  margin: 3px 5px 0;
+  color: var(--wt-tree-item-text, #fff);
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wt-tree_item-text > span {
+  margin-left: 0;
+  font-family: var(--wt-font-unit);
+  transition: margin-left 5s linear;   /* marquee on hover */
+}
+
+.wt-tree_item:hover .wt-tree_item-text > span,
+.wt-tree_group-folder:hover .wt-tree_item-text > span { margin-left: -100%; }
+
+.wt-tree_item-link {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  left: 0;
+  top: 0;
+}
+
+/* --- folder (collapsed group of same-vehicle variants) --- */
+.wt-tree_group {
+  position: relative;
+  height: var(--wt-tree-item-h);
+}
+
+.wt-tree_group-folder {
+  position: absolute;
+  bottom: 0;
+  width: var(--wt-tree-item-w);
+  min-width: var(--wt-tree-item-w);
+  height: var(--wt-tree-folder-h);
+  min-height: var(--wt-tree-folder-h);
+  background-image: url("../assets/textures/tree_folder.png");
+  background-size: 120px 52px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.wt-tree_group--prem .wt-tree_group-folder {
+  background-image: url("../assets/textures/tree_folder_prem.png");
+}
+
+.wt-tree_group-folder_inner {
+  position: relative;
+  width: var(--wt-tree-item-w);
+  min-width: var(--wt-tree-item-w);
+  height: var(--wt-tree-item-h);
+  min-height: var(--wt-tree-item-h);
+  margin-top: 4px;
+  overflow: hidden;
+}
+
+/* --- folder popup --- */
+.wt-tree_group-items {
+  position: absolute;
+  top: -4px;
+  width: 132px;
+  min-width: 132px;
+  margin-left: -6px;
+  padding: 5px;
+  display: none;
+  z-index: 2;
+  overflow: hidden;
+  background: var(--wt-tree-popup-bg);
+  border: 1px solid var(--wt-tree-popup-border);
+  border-radius: var(--wt-radius-xs);
+  box-shadow: 0px 7px 5px -5px rgba(24, 24, 24, 0.75);
+  transition: 0.5s ease-in;
+}
+
+.wt-tree_group.open .wt-tree_group-items { display: block; }
+.wt-tree_group-items .wt-tree_item { margin-bottom: 30px; }
+.wt-tree_group-items .wt-tree_item:last-child { margin-bottom: 0; }
+
+/* --- connector canvas + overlays --- */
+.wt-tree_group-canvas,
+.wt-tree_arrows {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.wt-tree_arrows { overflow: hidden; }
+.wt-tree_arrows table { width: 100%; }
+
+.wt-tree_fade {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background-color: var(--wt-tree-fade);
+  z-index: 10;
+  pointer-events: none;
+  display: none;
+}
+
+.wt-tree.wt-tree--fade .wt-tree_fade { display: block; }
+
+/* --- search / selection highlight --- */
+.wt-tree_item.highlight,
+.wt-tree_group.highlight { box-shadow: 0 0 0 8px var(--wt-tree-highlight-ring); }
+
+.wt-tree_item.highlight { z-index: 20; }
+.wt-tree_group.highlight { z-index: 30; }
+.wt-tree_group.open.highlight { z-index: 40; }
+
+.wt-tree_group.highlight .wt-tree_item.highlight {
+  box-shadow: 0px 4px 6px -2px rgba(8, 11, 12, 0.5);
+}
+
+.wt-tree.wt-tree--fade .wt-tree_group.highlight .wt-tree_item .wt-tree_item-link {
+  background-color: var(--wt-tree-fade);
+}
+
+.wt-tree_item.highlight .wt-tree_item-link { background-color: unset !important; }
+
+/* --- battle rating badge --- */
+.wt-tree .br {
+  position: absolute;
+  right: 6px;
+  bottom: 11px;
+  line-height: 0;
+  font-size: 11px;
+  opacity: 0.75;
+  pointer-events: none;
+}

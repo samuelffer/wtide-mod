@@ -1,9 +1,0 @@
-[package]
-name = "wtlm-cli"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-
-[dependencies]
-wtlm-core = { path = "../wtlm-core" }
-serde_json.workspace = true
